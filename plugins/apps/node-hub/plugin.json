@@ -1,0 +1,19 @@
+{
+  "id": "node-hub",
+  "name": "Node Hub",
+  "version": "0.1.0",
+  "type": "general",
+  "description": "Dispatch QwenPaw tasks to remote computers over an outbound WebSocket and stream results back to the hub.",
+  "description_i18n": {
+    "zh-CN": "把任务派发到远程电脑上的 QwenPaw 执行，并实时回传日志与结果。",
+    "en-US": "Dispatch QwenPaw tasks to remote computers and stream results back."
+  },
+  "author": "QwenPaw",
+  "publish": false,
+  "entry": {
+    "backend": "plugin.py"
+  },
+  "qwenpaw_version": {
+    "min": "2.2.0"
+  }
+}

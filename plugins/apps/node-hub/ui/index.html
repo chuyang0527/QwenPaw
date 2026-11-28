@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Node Hub · QwenPaw 多节点调度</title>
+<style>
+  :root{
+    --bg:#f4f7f6; --card:#fff; --ink:#172522; --sub:#5f716d; --line:#dbe7e3;
+    --brand:#0f9d8a; --brand-d:#0b7a6c; --brand-l:#e3f4f1;
+    --ok:#1f9d55; --warn:#c97a1a; --danger:#c0493b; --danger-l:#fbeae8;
+    --shadow:0 2px 14px rgba(15,80,70,.08);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+       background:var(--bg);color:var(--ink);line-height:1.65}
+  .wrap{max-width:1080px;margin:0 auto;padding:28px 20px 80px}
+  header{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:22px}
+  header h1{font-size:22px;font-weight:700;letter-spacing:.3px}
+  header .sub{color:var(--sub);font-size:13px}
+  .spacer{flex:1}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--danger);display:inline-block;margin-right:6px}
+  .dot.on{background:var(--ok)}
+  .status{font-size:13px;color:var(--sub)}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;
+        box-shadow:var(--shadow);padding:20px;margin-bottom:20px}
+  .card h2{font-size:15px;font-weight:700;margin-bottom:14px;display:flex;align-items:center;gap:8px}
+  .card h2 .count{font-weight:500;color:var(--sub);font-size:12px}
+  .btn{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:9px;
+       padding:7px 14px;font-size:13px;cursor:pointer;transition:.15s;font-family:inherit}
+  .btn:hover{border-color:var(--brand);color:var(--brand-d)}
+  .btn.primary{background:var(--brand);border-color:var(--brand);color:#fff}
+  .btn.primary:hover{background:var(--brand-d);color:#fff}
+  .btn.ghost{background:transparent}
+  .btn.small{padding:4px 9px;font-size:12px}
+  .btn:disabled{opacity:.5;cursor:not-allowed}
+  .nodes{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+  .node{border:1px solid var(--line);border-radius:12px;padding:14px;position:relative;background:#fbfdfc}
+  .node.off{opacity:.72}
+  .node .name{font-weight:600;font-size:14px;display:flex;align-items:center;gap:7px}
+  .node .id{font-family:ui-monospace,Consolas,monospace;font-size:11px;color:var(--sub);margin-top:2px}
+  .node .meta{font-size:12px;color:var(--sub);margin-top:8px;line-height:1.5;word-break:break-all}
+  .node .ops{position:absolute;top:10px;right:10px;display:flex;gap:4px;opacity:0;transition:.15s}
+  .node:hover .ops{opacity:1}
+  .badge{display:inline-block;border-radius:20px;padding:1px 8px;font-size:11px;font-weight:600}
+  .badge.online{background:#e6f6ed;color:var(--ok)}
+  .badge.offline{background:#f1f3f2;color:var(--sub)}
+  .badge.queued{background:#fdf1e1;color:var(--warn)}
+  .badge.sent,.badge.running{background:#e3f4f1;color:var(--brand-d)}
+  .badge.done{background:#e6f6ed;color:var(--ok)}
+  .badge.failed,.badge.cancelled{background:var(--danger-l);color:var(--danger)}
+  .form-row{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+  .field{display:flex;flex-direction:column;gap:4px;flex:1;min-width:150px}
+  .field label{font-size:12px;color:var(--sub)}
+  input,select,textarea{font-family:inherit;font-size:13px;border:1px solid var(--line);
+       border-radius:9px;padding:8px 11px;background:#fff;color:var(--ink);width:100%}
+  input:focus,select:focus,textarea:focus{outline:none;border-color:var(--brand)}
+  textarea{resize:vertical;min-height:76px}
+  .tasks{display:flex;flex-direction:column;gap:8px}
+  .task{border:1px solid var(--line);border-radius:11px;background:#fbfdfc;overflow:hidden}
+  .task .head{display:flex;align-items:center;gap:10px;padding:10px 13px;cursor:pointer;font-size:13px}
+  .task .head .prompt{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
+  .task .head .time{font-size:11px;color:var(--sub);white-space:nowrap}
+  .task .log{display:none;border-top:1px solid var(--line);padding:10px 13px;background:#0f1a18;
+       color:#cfe6e1;font-family:ui-monospace,Consolas,monospace;font-size:12px;
+       max-height:320px;overflow:auto;white-space:pre-wrap;word-break:break-word}
+  .task.open .log{display:block}
+  .task .result{padding:9px 13px;border-top:1px solid var(--line);font-size:13px;
+       background:var(--brand-l);white-space:pre-wrap}
+  .task .result.err{background:var(--danger-l)}
+  .empty{color:var(--sub);font-size:13px;padding:8px 2px}
+  .modal{position:fixed;inset:0;background:rgba(15,40,36,.45);display:none;align-items:center;
+       justify-content:center;padding:20px;z-index:20}
+  .modal.show{display:flex}
+  .modal .box{background:#fff;border-radius:16px;max-width:560px;width:100%;padding:22px;
+       box-shadow:0 18px 50px rgba(10,40,35,.25)}
+  .modal h3{font-size:16px;margin-bottom:12px}
+  .modal p{font-size:13px;color:var(--sub);margin-bottom:10px}
+  code.cmd{display:block;background:#0f1a18;color:#cfe6e1;border-radius:9px;padding:12px;
+       font-family:ui-monospace,Consolas,monospace;font-size:12px;white-space:pre-wrap;
+       word-break:break-all;margin:8px 0}
+  .modal .actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+  .hint{font-size:12px;color:var(--sub);margin-top:6px}
+  .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(20px);
+       background:#172522;color:#fff;padding:9px 18px;border-radius:9px;font-size:13px;
+       opacity:0;transition:.25s;pointer-events:none;z-index:30}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Node Hub</h1>
+      <div class="sub">NAS 调度中心 · 远程电脑执行 · 日志实时回传</div>
+    </div>
+    <div class="spacer"></div>
+    <div class="status"><span class="dot" id="live-dot"></span><span id="live-text">连接中…</span></div>
+  </header>
+
+  <div class="card">
+    <h2>节点 <span class="count" id="nodes-count"></span>
+      <span class="spacer"></span>
+      <button class="btn primary small" id="btn-add-node">＋ 添加节点</button>
+    </h2>
+    <div class="nodes" id="nodes"></div>
+    <div class="empty" id="nodes-empty">还没有节点。点「添加节点」生成接入令牌，然后在目标电脑上启动 node agent。</div>
+  </div>
+
+  <div class="card">
+    <h2>派发任务</h2>
+    <div class="form-row">
+      <div class="field" style="flex:0 0 220px">
+        <label>目标节点</label>
+        <select id="task-node"></select>
+      </div>
+      <div class="field" style="flex:0 0 220px">
+        <label>会话 ID（可选，复用可保持上下文）</label>
+        <input id="task-session" placeholder="留空则每次新建会话">
+      </div>
+    </div>
+    <div class="field">
+      <label>任务内容</label>
+      <textarea id="task-prompt" placeholder="例如：整理 D:\work\报表 下本月的 Excel，合并成一个汇总表，输出到 D:\work\out"></textarea>
+    </div>
+    <div class="hint">也可以直接在主控 QwenPaw 里说「把这件事派到书房电脑上跑」，由 Agent 调用 dispatch_node_task。</div>
+    <div style="margin-top:12px"><button class="btn primary" id="btn-dispatch">派发</button></div>
+  </div>
+
+  <div class="card">
+    <h2>任务 <span class="count" id="tasks-count"></span></h2>
+    <div class="tasks" id="tasks"></div>
+    <div class="empty" id="tasks-empty">还没有任务。</div>
+  </div>
+</div>
+
+<div class="modal" id="modal">
+  <div class="box">
+    <h3 id="modal-title">节点令牌</h3>
+    <div id="modal-body"></div>
+    <div class="actions">
+      <button class="btn" id="modal-close">关闭</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  "use strict";
+  const BASE = "/api/node-hub";
+  const authToken = new URLSearchParams(location.search).get("token") || "";
+  const state = { nodes: [], tasks: [], logs: {}, open: {} };
+  const $ = (id) => document.getElementById(id);
+
+  function headers(extra) {
+    const h = Object.assign({ "Content-Type": "application/json" }, extra || {});
+    if (authToken) h["Authorization"] = "Bearer " + authToken;
+    return h;
+  }
+
+  async function api(path, options) {
+    const res = await fetch(BASE + path, Object.assign({ headers: headers() }, options || {}));
+    let body = null;
+    try { body = await res.json(); } catch (e) { /* empty body */ }
+    if (!res.ok) {
+      const detail = body && (body.detail || body.message) || ("HTTP " + res.status);
+      throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+    }
+    return body;
+  }
+
+  function toast(text) {
+    const el = $("toast");
+    el.textContent = text;
+    el.classList.add("show");
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => el.classList.remove("show"), 2200);
+  }
+
+  function fmtTime(ts) {
+    if (!ts) return "—";
+    const d = new Date(ts * 1000);
+    const p = (n) => String(n).padStart(2, "0");
+    return (d.getMonth() + 1) + "-" + p(d.getDate()) + " " + p(d.getHours()) + ":" + p(d.getMinutes());
+  }
+
+  function ago(ts) {
+    if (!ts) return "从未";
+    const s = Math.max(0, Math.floor(Date.now() / 1000 - ts));
+    if (s < 60) return s + " 秒前";
+    if (s < 3600) return Math.floor(s / 60) + " 分钟前";
+    if (s < 86400) return Math.floor(s / 3600) + " 小时前";
+    return Math.floor(s / 86400) + " 天前";
+  }
+
+  // ---------------------------------------------------------------- nodes
+  function renderNodes() {
+    const box = $("nodes");
+    box.textContent = "";
+    $("nodes-empty").style.display = state.nodes.length ? "none" : "block";
+    $("nodes-count").textContent = state.nodes.length
+      ? "(" + state.nodes.filter((n) => n.online).length + "/" + state.nodes.length + " 在线)"
+      : "";
+    state.nodes.forEach((node) => {
+      const el = document.createElement("div");
+      el.className = "node" + (node.online ? "" : " off");
+
+      const name = document.createElement("div");
+      name.className = "name";
+      name.textContent = node.name;
+      const badge = document.createElement("span");
+      badge.className = "badge " + (node.online ? "online" : "offline");
+      badge.textContent = node.online ? "在线" : "离线";
+      name.appendChild(badge);
+
+      const id = document.createElement("div");
+      id.className = "id";
+      id.textContent = node.node_id;
+
+      const meta = document.createElement("div");
+      meta.className = "meta";
+      const caps = node.caps || {};
+      const parts = [];
+      if (caps.platform) parts.push(caps.platform);
+      if (caps.agent_id) parts.push("agent=" + caps.agent_id);
+      if (caps.version) parts.push("v" + caps.version);
+      parts.push("最后在线 " + ago(node.last_seen));
+      meta.textContent = parts.join(" · ");
+
+      const ops = document.createElement("div");
+      ops.className = "ops";
+      const rotate = document.createElement("button");
+      rotate.className = "btn small";
+      rotate.textContent = "重置令牌";
+      rotate.onclick = () => rotateToken(node);
+      const del = document.createElement("button");
+      del.className = "btn small";
+      del.textContent = "删除";
+      del.onclick = () => deleteNode(node);
+      ops.appendChild(rotate);
+      ops.appendChild(del);
+
+      el.appendChild(name);
+      el.appendChild(id);
+      el.appendChild(meta);
+      el.appendChild(ops);
+      box.appendChild(el);
+    });
+    renderNodeSelect();
+  }
+
+  function renderNodeSelect() {
+    const sel = $("task-node");
+    const current = sel.value;
+    sel.textContent = "";
+    if (!state.nodes.length) {
+      const opt = document.createElement("option");
+      opt.value = "";
+      opt.textContent = "（请先添加节点）";
+      sel.appendChild(opt);
+      return;
+    }
+    state.nodes.forEach((node) => {
+      const opt = document.createElement("option");
+      opt.value = node.node_id;
+      opt.textContent = node.name + (node.online ? "" : "（离线，任务会排队）");
+      sel.appendChild(opt);
+    });
+    if (current && state.nodes.some((n) => n.node_id === current)) sel.value = current;
+  }
+
+  // ---------------------------------------------------------------- tasks
+  function renderTasks() {
+    const box = $("tasks");
+    box.textContent = "";
+    $("tasks-empty").style.display = state.tasks.length ? "none" : "block";
+    $("tasks-count").textContent = state.tasks.length ? "(" + state.tasks.length + ")" : "";
+    state.tasks.forEach((task) => box.appendChild(taskEl(task)));
+  }
+
+  function taskEl(task) {
+    const el = document.createElement("div");
+    el.className = "task" + (state.open[task.task_id] ? " open" : "");
+    el.dataset.id = task.task_id;
+
+    const head = document.createElement("div");
+    head.className = "head";
+    const badge = document.createElement("span");
+    badge.className = "badge " + task.status;
+    badge.textContent = statusText(task.status);
+    const prompt = document.createElement("div");
+    prompt.className = "prompt";
+    prompt.textContent = task.node_id + " · " + task.prompt;
+    const time = document.createElement("div");
+    time.className = "time";
+    time.textContent = fmtTime(task.created_at);
+    head.appendChild(badge);
+    head.appendChild(prompt);
+    head.appendChild(time);
+    head.onclick = () => {
+      state.open[task.task_id] = !state.open[task.task_id];
+      el.classList.toggle("open");
+      if (state.open[task.task_id]) loadEvents(task.task_id);
+    };
+
+    const log = document.createElement("div");
+    log.className = "log";
+    log.textContent = (state.logs[task.task_id] || []).join("\n");
+
+    el.appendChild(head);
+
+    if (task.status === "done" && task.result) {
+      const result = document.createElement("div");
+      result.className = "result";
+      result.textContent = task.result;
+      el.appendChild(result);
+    } else if ((task.status === "failed" || task.status === "cancelled") && task.error) {
+      const result = document.createElement("div");
+      result.className = "result err";
+      result.textContent = task.error;
+      el.appendChild(result);
+    }
+    el.appendChild(log);
+    return el;
+  }
+
+  function statusText(s) {
+    return ({ queued: "排队中", sent: "已发送", running: "执行中",
+              done: "完成", failed: "失败", cancelled: "已取消" })[s] || s;
+  }
+
+  async function loadEvents(taskId) {
+    try {
+      const data = await api("/tasks/" + encodeURIComponent(taskId) + "/events?limit=2000");
+      state.logs[taskId] = (data.events || []).map(formatEvent).filter(Boolean);
+      const el = document.querySelector('.task[data-id="' + taskId + '"] .log');
+      if (el) el.textContent = state.logs[taskId].join("\n");
+    } catch (e) { /* task may not exist yet */ }
+  }
+
+  function formatEvent(ev) {
+    const data = ev.payload || {};
+    if (ev.kind === "approval") {
+      return "⚠ 需要审批：" + (data.tool_name || data.request_id || "远程工具调用");
+    }
+    if (data.type === "turn_usage") return null;
+    const text = extractText(data);
+    if (text) return text;
+    const raw = JSON.stringify(data);
+    return raw.length > 400 ? raw.slice(0, 400) + "…" : raw;
+  }
+
+  function extractText(data) {
+    const out = data && data.output;
+    if (!Array.isArray(out)) return "";
+    const lines = [];
+    out.forEach((msg) => {
+      if (!msg || msg.role !== "assistant") return;
+      (msg.content || []).forEach((block) => {
+        if (block && block.type === "text" && block.text) lines.push(block.text);
+      });
+    });
+    return lines.join("\n").trim();
+  }
+
+  function upsertTask(task) {
+    const i = state.tasks.findIndex((t) => t.task_id === task.task_id);
+    if (i === -1) state.tasks.unshift(task);
+    else state.tasks[i] = task;
+    renderTasks();
+  }
+
+  // ---------------------------------------------------------------- live
+  function connect() {
+    const url = BASE + "/events" + (authToken ? "?token=" + encodeURIComponent(authToken) : "");
+    const es = new EventSource(url);
+    es.onopen = () => setLive(true);
+    es.onerror = () => setLive(false);
+    es.onmessage = (msg) => {
+      let ev;
+      try { ev = JSON.parse(msg.data); } catch (e) { return; }
+      setLive(true);
+      if (ev.type === "snapshot") {
+        state.nodes = ev.nodes || [];
+        state.tasks = ev.tasks || [];
+        renderNodes();
+        renderTasks();
+      } else if (ev.type === "node") {
+        const i = state.nodes.findIndex((n) => n.node_id === ev.node.node_id);
+        if (i === -1) state.nodes.push(ev.node); else state.nodes[i] = ev.node;
+        renderNodes();
+      } else if (ev.type === "task") {
+        upsertTask(ev.task);
+      } else if (ev.type === "event") {
+        const line = formatEvent({ kind: "event", payload: ev.data });
+        if (line) {
+          (state.logs[ev.task_id] = state.logs[ev.task_id] || []).push(line);
+          const el = document.querySelector('.task[data-id="' + ev.task_id + '"] .log');
+          if (el) {
+            el.textContent = state.logs[ev.task_id].slice(-400).join("\n");
+            el.scrollTop = el.scrollHeight;
+          }
+        }
+      } else if (ev.type === "approval") {
+        const line = "⚠ 需要审批：" + (ev.data.tool_name || ev.data.request_id || "远程工具调用");
+        (state.logs[ev.task_id] = state.logs[ev.task_id] || []).push(line);
+        renderTasks();
+      }
+    };
+  }
+
+  function setLive(on) {
+    $("live-dot").classList.toggle("on", on);
+    $("live-text").textContent = on ? "已连接调度中心" : "连接中断，重试中…";
+  }
+
+  // ---------------------------------------------------------------- actions
+  async function addNode() {
+    const name = prompt("节点名称（例如：书房电脑）");
+    if (!name) return;
+    try {
+      const data = await api("/nodes", { method: "POST", body: JSON.stringify({ name: name }) });
+      showToken(data.node, data.token);
+    } catch (e) { toast(e.message); }
+  }
+
+  function showToken(node, token) {
+    const host = location.host;
+    const cmd =
+      "python agent.py \\\n" +
+      "  --hub ws://" + host + " \\\n" +
+      "  --token " + token + " \\\n" +
+      "  --node-id " + node.node_id + ' \\\n' +
+      '  --name "' + node.name + '"';
+    $("modal-title").textContent = "节点「" + node.name + "」已创建";
+    $("modal-body").innerHTML = "";
+    const p1 = document.createElement("p");
+    p1.textContent = "令牌只显示这一次。把它保存到那台电脑的启动脚本里，然后运行：";
+    const code = document.createElement("code");
+    code.className = "cmd";
+    code.textContent = cmd;
+    const p2 = document.createElement("p");
+    p2.textContent = "启动后节点会出现在上面的列表里。离线时派发的任务会自动排队。";
+    $("modal-body").appendChild(p1);
+    $("modal-body").appendChild(code);
+    $("modal-body").appendChild(p2);
+    $("modal").classList.add("show");
+  }
+
+  async function rotateToken(node) {
+    if (!confirm("重置后旧令牌立即失效，需要用新令牌重启该节点的 agent。继续？")) return;
+    try {
+      const data = await api("/nodes/" + encodeURIComponent(node.node_id) + "/rotate", { method: "POST" });
+      showToken(node, data.token);
+    } catch (e) { toast(e.message); }
+  }
+
+  async function deleteNode(node) {
+    if (!confirm("删除节点「" + node.name + "」？历史任务会保留。")) return;
+    try {
+      await api("/nodes/" + encodeURIComponent(node.node_id), { method: "DELETE" });
+      toast("已删除");
+    } catch (e) { toast(e.message); }
+  }
+
+  async function dispatch() {
+    const node = $("task-node").value;
+    const promptText = $("task-prompt").value.trim();
+    if (!node) { toast("请先添加节点"); return; }
+    if (!promptText) { toast("请填写任务内容"); return; }
+    const btn = $("btn-dispatch");
+    btn.disabled = true;
+    try {
+      const data = await api("/tasks", {
+        method: "POST",
+        body: JSON.stringify({ node: node, prompt: promptText, session_id: $("task-session").value.trim() })
+      });
+      $("task-prompt").value = "";
+      state.open[data.task.task_id] = true;
+      upsertTask(data.task);
+      toast("已派发");
+    } catch (e) { toast(e.message); }
+    finally { btn.disabled = false; }
+  }
+
+  // ---------------------------------------------------------------- wiring
+  $("btn-add-node").onclick = addNode;
+  $("btn-dispatch").onclick = dispatch;
+  $("modal-close").onclick = () => $("modal").classList.remove("show");
+  $("modal").onclick = (e) => { if (e.target === $("modal")) $("modal").classList.remove("show"); };
+  setInterval(renderNodes, 30000); // refresh "last seen" labels
+  connect();
+})();
+</script>
+</body>
+</html>

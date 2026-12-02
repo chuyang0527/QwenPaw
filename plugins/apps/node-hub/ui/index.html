@@ -81,6 +81,8 @@
        word-break:break-all;margin:8px 0}
   .modal .actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
   .hint{font-size:12px;color:var(--sub);margin-top:6px}
+  .check-inline{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--ink)}
+  .check-inline input{width:auto}
   .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(20px);
        background:#172522;color:#fff;padding:9px 18px;border-radius:9px;font-size:13px;
        opacity:0;transition:.25s;pointer-events:none;z-index:30}
@@ -97,6 +99,48 @@
     <div class="spacer"></div>
     <div class="status"><span class="dot" id="live-dot"></span><span id="live-text">连接中…</span></div>
   </header>
+
+  <div class="card">
+    <h2>本机节点
+      <span class="badge offline" id="node-status">未启用</span>
+      <span class="spacer"></span>
+      <span class="hint" id="node-status-detail"></span>
+    </h2>
+    <p class="hint">把当前 QwenPaw 接入另一个 Hub（例如 NAS）。连接由插件内部维护，不需要额外启动 node agent。</p>
+    <div class="form-row">
+      <div class="field">
+        <label>Hub 地址</label>
+        <input id="node-hub-url" placeholder="ws://100.124.75.80:8088">
+      </div>
+      <div class="field" style="flex:0 0 200px">
+        <label>节点 ID</label>
+        <input id="node-id" placeholder="留空使用主机名">
+      </div>
+      <div class="field" style="flex:0 0 200px">
+        <label>显示名称</label>
+        <input id="node-name" placeholder="MacBook">
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="field">
+        <label>接入令牌</label>
+        <input id="node-token" type="password" placeholder="留空保持现有令牌">
+      </div>
+      <div class="field" style="flex:0 0 160px">
+        <label>Agent</label>
+        <input id="node-agent" value="default">
+      </div>
+    </div>
+    <div class="form-row" style="gap:20px">
+      <label class="check-inline"><input type="checkbox" id="node-enabled"> 启用本机节点</label>
+      <label class="check-inline"><input type="checkbox" id="node-auto"> 自动批准审批（谨慎）</label>
+    </div>
+    <div style="margin-top:12px;display:flex;gap:8px">
+      <button class="btn primary" id="node-save">保存并连接</button>
+      <button class="btn" id="node-stop">断开</button>
+    </div>
+    <div class="hint" id="node-error"></div>
+  </div>
 
   <div class="card">
     <h2>节点 <span class="count" id="nodes-count"></span>
@@ -231,21 +275,23 @@
 
       const ops = document.createElement("div");
       ops.className = "ops";
-      const rotate = document.createElement("button");
-      rotate.className = "btn small";
-      rotate.textContent = "重置令牌";
-      rotate.onclick = () => rotateToken(node);
-      const del = document.createElement("button");
-      del.className = "btn small";
-      del.textContent = "删除";
-      del.onclick = () => deleteNode(node);
-      ops.appendChild(rotate);
-      ops.appendChild(del);
+      if (node.node_id !== "cloud") {
+        const rotate = document.createElement("button");
+        rotate.className = "btn small";
+        rotate.textContent = "重置令牌";
+        rotate.onclick = () => rotateToken(node);
+        const del = document.createElement("button");
+        del.className = "btn small";
+        del.textContent = "删除";
+        del.onclick = () => deleteNode(node);
+        ops.appendChild(rotate);
+        ops.appendChild(del);
+        el.appendChild(ops);
+      }
 
       el.appendChild(name);
       el.appendChild(id);
       el.appendChild(meta);
-      el.appendChild(ops);
       box.appendChild(el);
     });
     renderNodeSelect();
@@ -485,12 +531,103 @@
     finally { btn.disabled = false; }
   }
 
+  // ---------------------------------------------------------------- node mode
+  const NODE_LABELS = {
+    disabled: "未启用", incomplete: "待配置", starting: "启动中",
+    connecting: "连接中", online: "在线", offline: "离线",
+    reconnecting: "重连中", stopped: "已停止", error: "错误",
+  };
+  function renderNodeStatus(data) {
+    const status = data.status || "disabled";
+    const badge = $("node-status");
+    badge.textContent = NODE_LABELS[status] || status;
+    badge.className = "badge " + (
+      status === "online" ? "online" :
+      (status === "offline" || status === "error" ? "offline" : "queued")
+    );
+    const detail = [];
+    if (data.node_id) detail.push("ID " + data.node_id);
+    if (data.hub_url) detail.push(data.hub_url);
+    if (data.since) detail.push("自 " + fmtTime(data.since));
+    $("node-status-detail").textContent = detail.join(" · ");
+    $("node-error").textContent = data.error || "";
+  }
+  async function loadNodeStatus() {
+    try {
+      const data = await api("/node/config");
+      renderNodeStatus(data);
+      return data;
+    } catch (e) {
+      $("node-status").textContent = "读取失败";
+      $("node-error").textContent = e.message;
+      return null;
+    }
+  }
+  async function loadNodeConfig() {
+    const data = await loadNodeStatus();
+    if (!data) return;
+    $("node-hub-url").value = data.hub_url || "";
+    $("node-id").value = data.node_id || "";
+    $("node-name").value = data.name || "";
+    $("node-agent").value = data.agent || "default";
+    $("node-enabled").checked = !!data.enabled;
+    $("node-auto").checked = !!data.auto_approve;
+    $("node-token").value = "";
+    $("node-token").placeholder = data.has_token
+      ? "已保存（留空保持不变）" : "粘贴节点令牌";
+  }
+  async function saveNodeConfig() {
+    const btn = $("node-save");
+    btn.disabled = true;
+    try {
+      const data = await api("/node/config", {
+        method: "PUT",
+        body: JSON.stringify({
+          enabled: $("node-enabled").checked,
+          hub_url: $("node-hub-url").value.trim(),
+          node_id: $("node-id").value.trim(),
+          name: $("node-name").value.trim(),
+          token: $("node-token").value.trim() || null,
+          auto_approve: $("node-auto").checked,
+          agent: $("node-agent").value.trim() || "default",
+        }),
+      });
+      renderNodeStatus(data);
+      $("node-token").value = "";
+      $("node-token").placeholder = data.has_token
+        ? "已保存（留空保持不变）" : "粘贴节点令牌";
+      toast(data.enabled ? "已开始连接" : "已保存（未启用）");
+    } catch (e) {
+      toast(e.message);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+  async function stopNode() {
+    const btn = $("node-stop");
+    btn.disabled = true;
+    try {
+      const data = await api("/node/stop", { method: "POST" });
+      renderNodeStatus(data);
+      $("node-enabled").checked = false;
+      toast("已断开本机节点");
+    } catch (e) {
+      toast(e.message);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
   // ---------------------------------------------------------------- wiring
   $("btn-add-node").onclick = addNode;
   $("btn-dispatch").onclick = dispatch;
+  $("node-save").onclick = saveNodeConfig;
+  $("node-stop").onclick = stopNode;
   $("modal-close").onclick = () => $("modal").classList.remove("show");
   $("modal").onclick = (e) => { if (e.target === $("modal")) $("modal").classList.remove("show"); };
   setInterval(renderNodes, 30000); // refresh "last seen" labels
+  setInterval(loadNodeStatus, 5000);
+  loadNodeConfig();
   connect();
 })();
 </script>

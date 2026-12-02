@@ -24,7 +24,7 @@ if _plugin_dir not in sys.path:
 
 # Drop stale sibling modules so a hot reinstall picks up new code instead of
 # the previous version lingering in ``sys.modules``.
-for _sib in ("store", "hub", "router", "tools"):
+for _sib in ("store", "hub", "router", "tools", "embedded_node"):
     _cached = sys.modules.get(_sib)
     if _cached is None:
         continue
@@ -38,6 +38,7 @@ from qwenpaw.plugins.api import PluginApi  # noqa: E402
 
 import tools as node_tools  # noqa: E402
 from hub import close_hub, get_hub  # noqa: E402
+from embedded_node import get_embedded  # noqa: E402
 from router import router as node_hub_router  # noqa: E402
 
 logger = logging.getLogger(__name__)
@@ -96,16 +97,27 @@ class NodeHubPlugin:
             hub.store.mark_all_offline()
             interrupted = hub.store.fail_interrupted("调度中心重启，任务已中断")
             removed = hub.store.prune(days=7)
+            pruned_chats = hub.store.prune_device_data(days=90)
             logger.info(
-                "Node Hub ready: db=%s interrupted=%d pruned_events=%d",
+                "Node Hub ready: db=%s interrupted=%d pruned_events=%d "
+                "pruned_device_chats=%d",
                 hub.store.path,
                 interrupted,
                 removed,
+                pruned_chats,
             )
         except Exception:
             logger.exception("Node Hub failed to initialise its database")
+        try:
+            get_embedded().start_if_configured()
+        except Exception:
+            logger.exception("Node Hub embedded node failed to start")
 
     def _shutdown(self) -> None:
+        try:
+            get_embedded().stop()
+        except Exception:
+            logger.exception("Node Hub embedded node failed to stop")
         try:
             close_hub()
             logger.info("Node Hub closed")

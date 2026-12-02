@@ -48,11 +48,12 @@ async def dispatch_node_task(
     session_id: str = "",
     wait_seconds: int = 60,
 ) -> ToolChunk:
-    """把一条任务派发到远程电脑上的 QwenPaw 执行，并等待/回传结果。
+    """把一条任务派发到云端或远程电脑上的 QwenPaw 执行，并等待/回传结果。
 
-    远程电脑通过出站 WebSocket 连接到本机 Node Hub。节点离线时任务会进入
-    队列，节点重新上线后自动投递。适合「用书房电脑整理 D 盘报表」「在客厅
-    主机上跑一遍测试」这类需要在本机文件系统或本机环境执行的任务。
+    目标为 ``cloud``（云端本机）时直接在调度中心自己的 QwenPaw 上执行；
+    其他节点通过出站 WebSocket 连接，离线时任务会进入队列，节点重新上线后
+    自动投递。适合「用书房电脑整理 D 盘报表」「在客厅主机上跑一遍测试」这类
+    需要在本机文件系统或本机环境执行的任务。
 
     Args:
         node (str): 目标节点，可填节点 ID、节点名称，或唯一的 ID 前缀。
@@ -70,7 +71,7 @@ async def dispatch_node_task(
     hub = get_hub()
     node_id = hub.resolve_node(node)
     if node_id is None:
-        nodes = [hub.node_view(item["node_id"]) for item in hub.store.list_nodes()]
+        nodes = hub.node_views()
         if not nodes:
             return _text(
                 "目前还没有注册任何节点。请先在 NAS 的 /api/node-hub/ui 页面"
@@ -113,16 +114,16 @@ async def dispatch_node_task(
 
 
 async def list_node_hub_nodes() -> ToolChunk:
-    """列出 Node Hub 中已注册的远程节点及其在线状态。
+    """列出 Node Hub 的云端与远程节点及其在线状态。
 
-    派发任务前先用它确认目标节点名称；离线节点仍可接收任务，任务会排队到
-    节点重新上线。
+    派发任务前先用它确认目标节点名称；``cloud`` 是调度中心本机，始终在线。
+    离线远程节点仍可接收任务，任务会排队到节点重新上线。
 
     Returns:
         ToolChunk: 节点清单。
     """
     hub = get_hub()
-    nodes = [hub.node_view(item["node_id"]) for item in hub.store.list_nodes()]
+    nodes = hub.node_views()
     if not nodes:
         return _text(
             "还没有注册节点。在 NAS 上打开 /api/node-hub/ui 添加节点，"

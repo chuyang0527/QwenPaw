@@ -36,6 +36,8 @@ CREATE TABLE IF NOT EXISTS tasks (
     node_id     TEXT NOT NULL,
     prompt      TEXT NOT NULL,
     session_id  TEXT NOT NULL DEFAULT '',
+    user_id     TEXT NOT NULL DEFAULT '',
+    channel     TEXT NOT NULL DEFAULT '',
     status      TEXT NOT NULL DEFAULT 'queued',
     created_at  REAL NOT NULL,
     started_at  REAL,
@@ -56,6 +58,75 @@ CREATE TABLE IF NOT EXISTS events (
 );
 
 CREATE INDEX IF NOT EXISTS idx_events_task ON events(task_id, id);
+
+CREATE TABLE IF NOT EXISTS device_chats (
+    node_id       TEXT NOT NULL,
+    chat_id       TEXT NOT NULL,
+    name          TEXT NOT NULL DEFAULT '',
+    session_id    TEXT NOT NULL DEFAULT '',
+    user_id       TEXT NOT NULL DEFAULT '',
+    channel       TEXT NOT NULL DEFAULT '',
+    agent_id      TEXT NOT NULL DEFAULT '',
+    status        TEXT NOT NULL DEFAULT '',
+    created_at    TEXT,
+    updated_at    TEXT,
+    message_count INTEGER NOT NULL DEFAULT 0,
+    synced_at     REAL NOT NULL,
+    PRIMARY KEY (node_id, chat_id)
+);
+CREATE INDEX IF NOT EXISTS idx_device_chats
+    ON device_chats(node_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS device_messages (
+    node_id    TEXT NOT NULL,
+    chat_id    TEXT NOT NULL,
+    message_id TEXT NOT NULL,
+    seq        INTEGER NOT NULL DEFAULT 0,
+    role       TEXT NOT NULL DEFAULT '',
+    type       TEXT NOT NULL DEFAULT '',
+    text       TEXT NOT NULL DEFAULT '',
+    created_at TEXT,
+    PRIMARY KEY (node_id, chat_id, message_id)
+);
+CREATE INDEX IF NOT EXISTS idx_device_messages
+    ON device_messages(node_id, chat_id, seq);
+
+CREATE TABLE IF NOT EXISTS artifact_cache (
+    node_id      TEXT NOT NULL,
+    chat_id      TEXT NOT NULL DEFAULT '',
+    path         TEXT NOT NULL,
+    filename     TEXT NOT NULL DEFAULT '',
+    content_type TEXT NOT NULL DEFAULT '',
+    data         BLOB NOT NULL,
+    size         INTEGER NOT NULL DEFAULT 0,
+    updated_at   REAL NOT NULL,
+    PRIMARY KEY (node_id, chat_id, path)
+);
+CREATE INDEX IF NOT EXISTS idx_artifact_cache_updated
+    ON artifact_cache(updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS device_cron_jobs (
+    node_id       TEXT NOT NULL,
+    job_id        TEXT NOT NULL,
+    name          TEXT NOT NULL DEFAULT '',
+    enabled       INTEGER NOT NULL DEFAULT 1,
+    schedule_json TEXT NOT NULL DEFAULT '{}',
+    spec_json     TEXT NOT NULL DEFAULT '{}',
+    synced_at     REAL NOT NULL,
+    PRIMARY KEY (node_id, job_id)
+);
+
+CREATE TABLE IF NOT EXISTS device_cron_runs (
+    node_id TEXT NOT NULL,
+    job_id  TEXT NOT NULL,
+    run_at  TEXT NOT NULL,
+    status  TEXT NOT NULL DEFAULT '',
+    error   TEXT NOT NULL DEFAULT '',
+    trigger TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (node_id, job_id, run_at)
+);
+CREATE INDEX IF NOT EXISTS idx_device_cron_runs
+    ON device_cron_runs(node_id, run_at DESC);
 """
 
 # Columns that ``update_task`` is allowed to touch.  Keeping this explicit
@@ -101,6 +172,7 @@ class Store:
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.execute("PRAGMA synchronous=NORMAL")
             self._conn.executescript(_SCHEMA)
+            self._migrate_device_cron_spec()
             self._conn.commit()
 
     # ------------------------------------------------------------------
@@ -219,12 +291,15 @@ class Store:
         node_id: str,
         prompt: str,
         session_id: str = "",
+        user_id: str = "",
+        channel: str = "",
     ) -> dict[str, Any]:
         with self._lock:
             self._conn.execute(
                 "INSERT INTO tasks (task_id, node_id, prompt, session_id, "
-                "status, created_at) VALUES (?, ?, ?, ?, 'queued', ?)",
-                (task_id, node_id, prompt, session_id, _now()),
+                "user_id, channel, status, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, 'queued', ?)",
+                (task_id, node_id, prompt, session_id, user_id, channel, _now()),
             )
             self._conn.commit()
             row = self._conn.execute(
@@ -364,6 +439,358 @@ class Store:
             self._conn.commit()
         return cur.rowcount
 
+    # ------------------------------------------------------------------
+    # Device mirror (chats / cron uploaded by node agents)
+    # ------------------------------------------------------------------
+    def delete_device_chat(self, node_id: str, chat_id: str) -> None:
+        with self._lock:
+            self._conn.execute(
+                "DELETE FROM device_messages WHERE node_id=? AND chat_id=?",
+                (node_id, chat_id),
+            )
+            self._conn.execute(
+                "DELETE FROM device_chats WHERE node_id=? AND chat_id=?",
+                (node_id, chat_id),
+            )
+            self._conn.execute(
+                "DELETE FROM artifact_cache WHERE node_id=? AND chat_id=?",
+                (node_id, chat_id),
+            )
+            self._conn.commit()
+
+    def put_artifact_cache(
+        self,
+        node_id: str,
+        chat_id: str,
+        path: str,
+        filename: str,
+        content_type: str,
+        data: bytes,
+    ) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO artifact_cache (node_id, chat_id, path, filename, "
+                "content_type, data, size, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(node_id, chat_id, path) DO UPDATE SET "
+                "filename=excluded.filename, content_type=excluded.content_type, "
+                "data=excluded.data, size=excluded.size, updated_at=excluded.updated_at",
+                (
+                    node_id,
+                    chat_id or "",
+                    path,
+                    filename,
+                    content_type,
+                    sqlite3.Binary(data),
+                    len(data),
+                    _now(),
+                ),
+            )
+            self._conn.execute(
+                "DELETE FROM artifact_cache WHERE rowid IN ("
+                "SELECT rowid FROM artifact_cache ORDER BY updated_at DESC "
+                "LIMIT -1 OFFSET 400)"
+            )
+            self._conn.commit()
+
+    def get_artifact_cache(
+        self,
+        node_id: str,
+        chat_id: str,
+        path: str,
+    ) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM artifact_cache WHERE node_id=? AND chat_id=? "
+                "AND path=?",
+                (node_id, chat_id or "", path),
+            ).fetchone()
+        if row is None:
+            return None
+        return {
+            "data": bytes(row["data"]),
+            "content_type": row["content_type"] or "application/octet-stream",
+            "filename": row["filename"] or path.rsplit("/", 1)[-1],
+        }
+
+    def upsert_device_chats(
+        self,
+        node_id: str,
+        chats: list[dict[str, Any]],
+    ) -> None:
+        now = _now()
+        with self._lock:
+            for chat in chats:
+                chat_id = str(chat.get("id") or "").strip()
+                if not chat_id:
+                    continue
+                self._conn.execute(
+                    "INSERT INTO device_chats (node_id, chat_id, name, "
+                    "session_id, user_id, channel, agent_id, status, "
+                    "created_at, updated_at, message_count, synced_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT(node_id, chat_id) DO UPDATE SET "
+                    "name=excluded.name, session_id=excluded.session_id, "
+                    "user_id=excluded.user_id, channel=excluded.channel, "
+                    "agent_id=excluded.agent_id, "
+                    "status=excluded.status, created_at=excluded.created_at, "
+                    "updated_at=excluded.updated_at, "
+                    "synced_at=excluded.synced_at",
+                    (
+                        node_id,
+                        chat_id,
+                        str(chat.get("name") or ""),
+                        str(chat.get("session_id") or ""),
+                        str(chat.get("user_id") or ""),
+                        str(chat.get("channel") or ""),
+                        str(chat.get("agent_id") or ""),
+                        str(chat.get("status") or ""),
+                        str(chat.get("created_at") or ""),
+                        str(chat.get("updated_at") or ""),
+                        int(chat.get("message_count") or 0),
+                        now,
+                    ),
+                )
+            self._conn.commit()
+
+    def upsert_device_messages(
+        self,
+        node_id: str,
+        chat_id: str,
+        messages: list[dict[str, Any]],
+    ) -> None:
+        with self._lock:
+            self._conn.execute(
+                "DELETE FROM device_messages WHERE node_id = ? AND chat_id = ?",
+                (node_id, chat_id),
+            )
+            for index, message in enumerate(messages):
+                message_id = str(message.get("id") or f"seq-{index}")
+                self._conn.execute(
+                    "INSERT OR REPLACE INTO device_messages "
+                    "(node_id, chat_id, message_id, seq, role, type, text, "
+                    "created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        node_id,
+                        chat_id,
+                        message_id,
+                        index,
+                        str(message.get("role") or ""),
+                        str(message.get("type") or ""),
+                        str(message.get("text") or ""),
+                        str(message.get("created_at") or ""),
+                    ),
+                )
+            self._conn.execute(
+                "UPDATE device_chats SET message_count = ? "
+                "WHERE node_id = ? AND chat_id = ?",
+                (len(messages), node_id, chat_id),
+            )
+            self._conn.commit()
+
+    def replace_device_cron(
+        self,
+        node_id: str,
+        jobs: list[dict[str, Any]],
+        runs: list[dict[str, Any]],
+    ) -> None:
+        now = _now()
+        with self._lock:
+            self._conn.execute(
+                "DELETE FROM device_cron_jobs WHERE node_id = ?",
+                (node_id,),
+            )
+            self._conn.execute(
+                "DELETE FROM device_cron_runs WHERE node_id = ?",
+                (node_id,),
+            )
+            for job in jobs:
+                job_id = str(job.get("id") or "").strip()
+                if not job_id:
+                    continue
+                self._conn.execute(
+                    "INSERT OR REPLACE INTO device_cron_jobs "
+                    "(node_id, job_id, name, enabled, schedule_json, "
+                    "spec_json, synced_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        node_id,
+                        job_id,
+                        str(job.get("name") or ""),
+                        1 if job.get("enabled", True) else 0,
+                        json.dumps(job.get("schedule") or {}, ensure_ascii=False),
+                        json.dumps(job, ensure_ascii=False),
+                        now,
+                    ),
+                )
+            for run in runs:
+                job_id = str(run.get("job_id") or "").strip()
+                run_at = str(run.get("run_at") or "").strip()
+                if not job_id or not run_at:
+                    continue
+                self._conn.execute(
+                    "INSERT OR REPLACE INTO device_cron_runs "
+                    "(node_id, job_id, run_at, status, error, trigger) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    (
+                        node_id,
+                        job_id,
+                        run_at,
+                        str(run.get("status") or ""),
+                        str(run.get("error") or ""),
+                        str(run.get("trigger") or ""),
+                    ),
+                )
+            self._conn.commit()
+
+    def list_device_chats(
+        self,
+        node_id: str,
+        limit: int = 50,
+    ) -> list[dict[str, Any]]:
+        limit = max(1, min(int(limit), 200))
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM device_chats WHERE node_id = ? "
+                "ORDER BY updated_at DESC LIMIT ?",
+                (node_id, limit),
+            ).fetchall()
+        return [
+            {
+                "chat_id": row["chat_id"],
+                "name": row["name"],
+                "session_id": row["session_id"],
+                "user_id": row["user_id"],
+                "channel": row["channel"],
+                "agent_id": row["agent_id"],
+                "status": row["status"],
+                "created_at": row["created_at"],
+                "updated_at": row["updated_at"],
+                "message_count": row["message_count"],
+                "synced_at": row["synced_at"],
+            }
+            for row in rows
+        ]
+
+    def get_device_messages(
+        self,
+        node_id: str,
+        chat_id: str,
+        limit: int = 200,
+    ) -> list[dict[str, Any]]:
+        limit = max(1, min(int(limit), 500))
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM device_messages WHERE node_id = ? AND chat_id = ? "
+                "ORDER BY seq ASC LIMIT ?",
+                (node_id, chat_id, limit),
+            ).fetchall()
+        return [
+            {
+                "id": row["message_id"],
+                "role": row["role"],
+                "type": row["type"],
+                "text": row["text"],
+                "created_at": row["created_at"],
+            }
+            for row in rows
+        ]
+
+    def get_device_cron(self, node_id: str) -> dict[str, Any]:
+        with self._lock:
+            jobs = self._conn.execute(
+                "SELECT * FROM device_cron_jobs WHERE node_id = ? "
+                "ORDER BY name ASC",
+                (node_id,),
+            ).fetchall()
+            runs = self._conn.execute(
+                "SELECT * FROM device_cron_runs WHERE node_id = ? "
+                "ORDER BY run_at DESC LIMIT 200",
+                (node_id,),
+            ).fetchall()
+        return {
+            "jobs": [
+                {
+                    "id": row["job_id"],
+                    "name": row["name"],
+                    "enabled": bool(row["enabled"]),
+                    "schedule": json.loads(row["schedule_json"] or "{}"),
+                    "spec": json.loads(row["spec_json"] or "{}"),
+                    "synced_at": row["synced_at"],
+                }
+                for row in jobs
+            ],
+            "runs": [
+                {
+                    "job_id": row["job_id"],
+                    "run_at": row["run_at"],
+                    "status": row["status"],
+                    "error": row["error"],
+                    "trigger": row["trigger"],
+                }
+                for row in runs
+            ],
+        }
+
+    def prune_device_data(self, days: int = 90) -> int:
+        from datetime import date, timedelta
+
+        cutoff = (date.today() - timedelta(days=max(1, int(days)))).isoformat()
+        with self._lock:
+            self._conn.execute(
+                "DELETE FROM device_messages WHERE EXISTS ("
+                "SELECT 1 FROM device_chats c WHERE "
+                "c.node_id = device_messages.node_id AND "
+                "c.chat_id = device_messages.chat_id AND "
+                "substr(c.updated_at, 1, 10) < ?)",
+                (cutoff,),
+            )
+            chats = self._conn.execute(
+                "DELETE FROM device_chats WHERE substr(updated_at, 1, 10) < ?",
+                (cutoff,),
+            ).rowcount
+            self._conn.execute(
+                "DELETE FROM device_cron_runs WHERE substr(run_at, 1, 10) < ?",
+                (cutoff,),
+            )
+            self._conn.commit()
+        return int(chats)
+
+    def _migrate_device_cron_spec(self) -> None:
+        columns = {
+            row["name"]
+            for row in self._conn.execute(
+                "PRAGMA table_info(device_cron_jobs)",
+            ).fetchall()
+        }
+        if "spec_json" not in columns:
+            self._conn.execute(
+                "ALTER TABLE device_cron_jobs ADD COLUMN "
+                "spec_json TEXT NOT NULL DEFAULT '{}'",
+            )
+        task_columns = {
+            row["name"]
+            for row in self._conn.execute("PRAGMA table_info(tasks)").fetchall()
+        }
+        if "user_id" not in task_columns:
+            self._conn.execute(
+                "ALTER TABLE tasks ADD COLUMN user_id TEXT NOT NULL DEFAULT ''",
+            )
+        if "channel" not in task_columns:
+            self._conn.execute(
+                "ALTER TABLE tasks ADD COLUMN channel TEXT NOT NULL DEFAULT ''",
+            )
+        chat_columns = {
+            row["name"]
+            for row in self._conn.execute(
+                "PRAGMA table_info(device_chats)",
+            ).fetchall()
+        }
+        if "user_id" not in chat_columns:
+            self._conn.execute(
+                "ALTER TABLE device_chats ADD COLUMN "
+                "user_id TEXT NOT NULL DEFAULT ''",
+            )
+
     def close(self) -> None:
         with self._lock:
             self._conn.close()
@@ -391,6 +818,8 @@ def _task_row(row: sqlite3.Row) -> dict[str, Any]:
         "node_id": row["node_id"],
         "prompt": row["prompt"],
         "session_id": row["session_id"],
+        "user_id": row["user_id"],
+        "channel": row["channel"],
         "status": row["status"],
         "created_at": row["created_at"],
         "started_at": row["started_at"],

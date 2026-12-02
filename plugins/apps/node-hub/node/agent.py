@@ -22,15 +22,18 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
 import json
 import logging
+import mimetypes
 import os
 import platform
+import re
 import socket
 import sys
 import time
 from typing import Any
-from urllib.parse import urlencode, urlsplit, urlunsplit
+from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 
 import httpx
 import websockets
@@ -39,12 +42,27 @@ logger = logging.getLogger("node-hub-agent")
 
 HEARTBEAT_SECONDS = 15.0
 APPROVAL_POLL_SECONDS = 4.0
+MAX_ARTIFACT_BYTES = 25 * 1024 * 1024
+SYNC_INTERVAL_SECONDS = 300.0
+SYNC_CHAT_LIMIT = 200
+SYNC_MESSAGE_LIMIT = 200
+SYNC_CRON_HISTORY = 50
+SYNC_MAX_TEXT = 20000
 
 
 def _default_node_id() -> str:
     raw = socket.gethostname().lower()
     clean = "".join(ch if ch.isalnum() or ch in "._-" else "-" for ch in raw)
     return clean.strip("-")[:64] or "node"
+
+
+def _qwenpaw_version() -> str:
+    try:
+        from qwenpaw.__version__ import __version__
+
+        return __version__
+    except Exception:  # noqa: BLE001 - standalone agent may run outside a host
+        return "0.1.0"
 
 
 def _hub_ws_url(value: str) -> str:
@@ -73,8 +91,36 @@ def _local_base(value: str) -> str:
     return value
 
 
+def _is_absolute_artifact_path(path: str) -> bool:
+    normalized = path.replace("\\", "/")
+    return normalized.startswith(("/", "~")) or bool(
+        re.match(r"^[A-Za-z]:/", normalized),
+    )
+
+
+def _artifact_url(local: str, path: str, root: str = "project") -> str:
+    normalized = path.replace("\\", "/")
+    if _is_absolute_artifact_path(normalized):
+        return (
+            local
+            + "/api/files/preview/"
+            + quote(normalized.lstrip("/"), safe="/:")
+        )
+    return (
+        local
+        + "/api/workspace/file-download?path="
+        + quote(normalized, safe="")
+        + "&root="
+        + root
+    )
+
+
+def _artifact_filename(path: str) -> str:
+    return path.replace("\\", "/").rstrip("/").split("/")[-1] or "artifact"
+
+
 class NodeAgent:
-    def __init__(self, args: argparse.Namespace) -> None:
+    def __init__(self, args: argparse.Namespace, on_state: Any = None) -> None:
         self.args = args
         self.hub_url = _hub_ws_url(args.hub)
         self.local = _local_base(args.local)
@@ -83,6 +129,17 @@ class NodeAgent:
         self._send_lock = asyncio.Lock()
         self._queue: asyncio.Queue = asyncio.Queue()
         self._running: dict[str, asyncio.Task] = {}
+        self._synced_chats: dict[str, str] = {}
+        self._on_state = on_state
+
+    def _notify(self, state: str, **extra: Any) -> None:
+        """Report connection state to an embedder (the Hub plugin)."""
+        if self._on_state is None:
+            return
+        try:
+            self._on_state(state, extra)
+        except Exception:  # noqa: BLE001 - status callbacks must not break I/O
+            logger.exception("Node agent state callback failed")
 
     # ------------------------------------------------------------------
     # Connection loop
@@ -94,6 +151,7 @@ class NodeAgent:
                 {"token": self.args.token, "node_id": self.node_id},
             )
             try:
+                self._notify("connecting", hub=self.hub_url)
                 logger.info("Connecting to %s as %s", self.hub_url, self.node_id)
                 async with websockets.connect(
                     url,
@@ -104,14 +162,19 @@ class NodeAgent:
                 ) as ws:
                     backoff = 1.0
                     logger.info("Connected to hub")
+                    self._notify("online", hub=self.hub_url)
                     await self._session(ws)
+                    self._notify("offline", error="连接已关闭")
             except asyncio.CancelledError:
+                self._notify("stopped")
                 raise
             except Exception as exc:  # noqa: BLE001 - reconnect on any failure
                 logger.warning("Hub connection lost: %s", exc)
+                self._notify("offline", error=str(exc))
             delay = backoff
             backoff = min(backoff * 2, 30.0)
             logger.info("Reconnecting in %.0fs", delay)
+            self._notify("reconnecting", delay=delay)
             await asyncio.sleep(delay)
 
     async def _session(self, ws: Any) -> None:
@@ -125,13 +188,15 @@ class NodeAgent:
                     "hostname": socket.gethostname(),
                     "platform": platform.platform(),
                     "agent_id": self.args.agent,
-                    "version": "0.1.0",
+                    "version": _qwenpaw_version(),
                     "local": self.local,
                 },
             },
         )
 
+        self._synced_chats.clear()
         worker = asyncio.create_task(self._worker(ws))
+        sync_task = asyncio.create_task(self._sync_loop(ws))
         try:
             await asyncio.gather(
                 self._heartbeat(ws),
@@ -142,10 +207,12 @@ class NodeAgent:
         except Exception as exc:  # noqa: BLE001
             logger.info("Session ended: %s", exc)
         finally:
+            sync_task.cancel()
             worker.cancel()
             for task in list(self._running.values()):
                 task.cancel()
             await asyncio.gather(
+                sync_task,
                 worker,
                 *self._running.values(),
                 return_exceptions=True,
@@ -178,6 +245,14 @@ class NodeAgent:
                 if running is not None:
                     logger.info("Cancelling task %s", task_id)
                     running.cancel()
+            elif kind == "approval_decision":
+                asyncio.create_task(self._decide_approval(ws, frame))
+            elif kind == "artifact_request":
+                asyncio.create_task(self._serve_artifact(ws, frame))
+            elif kind == "cron_request":
+                asyncio.create_task(self._serve_cron(ws, frame))
+            elif kind == "chat_action":
+                asyncio.create_task(self._serve_chat_action(ws, frame))
             elif kind == "ping":
                 await self._send(ws, {"type": "pong"})
 
@@ -225,8 +300,8 @@ class NodeAgent:
                 },
             ],
             "session_id": session_id,
-            "user_id": f"node-hub:{self.node_id}",
-            "channel": "console",
+            "user_id": frame.get("user_id") or f"node-hub:{self.node_id}",
+            "channel": frame.get("channel") or "console",
         }
         headers = {"Content-Type": "application/json", "X-Agent-Id": self.args.agent}
         if self.args.local_token:
@@ -298,6 +373,7 @@ class NodeAgent:
     ) -> None:
         """Surface (or auto-resolve) tool approvals raised on this machine."""
         seen: set[str] = set()
+        auto_decided: set[str] = set()
         headers = {"X-Agent-Id": self.args.agent}
         if self.args.local_token:
             headers["Authorization"] = "Bearer " + self.args.local_token
@@ -317,9 +393,13 @@ class NodeAgent:
             except Exception:  # noqa: BLE001 - best effort only
                 continue
 
+            current: set[str] = set()
             for item in pending:
                 request_id = str(item.get("request_id") or "")
-                if not request_id or request_id in seen:
+                if not request_id:
+                    continue
+                current.add(request_id)
+                if request_id in seen:
                     continue
                 seen.add(request_id)
                 if not self.args.auto_approve:
@@ -329,6 +409,7 @@ class NodeAgent:
                     )
                     continue
 
+                auto_decided.add(request_id)
                 logger.warning(
                     "Auto-approving %s on %s (--auto-approve)",
                     item.get("tool_name"),
@@ -339,12 +420,629 @@ class NodeAgent:
                         self.local + "/api/approval/approve",
                         json={
                             "request_id": request_id,
-                            "session_id": item.get("session_id") or session_id,
+                            "session_id": item.get("root_session_id") or item.get("session_id") or session_id,
                         },
                         headers=headers,
                     )
                 except Exception:  # noqa: BLE001
                     logger.exception("Auto-approve failed for %s", request_id)
+
+            # Approval can also happen in the device's own Console; tell the
+            # Hub so phones do not keep showing a stale card.
+            for request_id in list(seen - current):
+                seen.discard(request_id)
+                await self._send(
+                    ws,
+                    {
+                        "type": "approval_resolved",
+                        "task_id": task_id,
+                        "request_id": request_id,
+                        "decision": (
+                            "approve" if request_id in auto_decided else "resolved"
+                        ),
+                        "ok": True,
+                    },
+                )
+                auto_decided.discard(request_id)
+
+    # ------------------------------------------------------------------
+    async def _decide_approval(self, ws: Any, frame: dict[str, Any]) -> None:
+        """Resolve one approval requested from the Hub UI."""
+        request_id = str(frame.get("request_id") or "")
+        decision = str(frame.get("decision") or "").strip().lower()
+        task_id = frame.get("task_id")
+        if not request_id or decision not in {"approve", "deny"}:
+            return
+        path = (
+            "/api/approval/approve"
+            if decision == "approve"
+            else "/api/approval/deny"
+        )
+        payload = {
+            "request_id": request_id,
+            "session_id": frame.get("session_id") or "",
+        }
+        if frame.get("reason"):
+            payload["reason"] = frame["reason"]
+        if decision == "approve" and frame.get("scope"):
+            payload["scope"] = frame["scope"]
+        headers = {"X-Agent-Id": self.args.agent}
+        if self.args.local_token:
+            headers["Authorization"] = "Bearer " + self.args.local_token
+        ok = False
+        try:
+            async with httpx.AsyncClient(timeout=15) as client:
+                response = await client.post(
+                    self.local + path,
+                    json=payload,
+                    headers=headers,
+                )
+            ok = response.status_code == 200
+            if not ok:
+                logger.warning(
+                    "Approval decision returned HTTP %s: %s",
+                    response.status_code,
+                    response.text[:300],
+                )
+        except Exception:  # noqa: BLE001 - reported back to the Hub
+            logger.exception("Approval decision failed for %s", request_id)
+        await self._send(
+            ws,
+            {
+                "type": "approval_resolved",
+                "task_id": task_id,
+                "request_id": request_id,
+                "decision": decision,
+                "ok": ok,
+            },
+        )
+
+    # ------------------------------------------------------------------
+    async def _serve_artifact(self, ws: Any, frame: dict[str, Any]) -> None:
+        """Read one generated file locally and send it back to the Hub."""
+        request_id = str(frame.get("request_id") or "")
+        task_id = frame.get("task_id")
+        path = str(frame.get("path") or "").strip()
+        if not request_id or not path:
+            return
+        headers = {"X-Agent-Id": self.args.agent}
+        chat_id = str(frame.get("chat_id") or frame.get("session_id") or "")
+        if chat_id:
+            headers["X-Chat-Id"] = chat_id
+        if self.args.local_token:
+            headers["Authorization"] = "Bearer " + self.args.local_token
+        roots = ["project"] if _is_absolute_artifact_path(path) else [
+            "project",
+            "workspace",
+        ]
+        response = None
+        artifact_path = path
+        try:
+            async with httpx.AsyncClient(
+                timeout=60,
+                follow_redirects=True,
+            ) as client:
+                for root in roots:
+                    response = await client.get(
+                        _artifact_url(self.local, path, root),
+                        headers=headers,
+                    )
+                    if response.status_code == 200:
+                        break
+                if response is None or response.status_code != 200:
+                    found = await self._search_artifact_path(
+                        client,
+                        path,
+                        headers,
+                    )
+                    if found:
+                        artifact_path = found
+                        for root in ("project", "workspace"):
+                            response = await client.get(
+                                _artifact_url(self.local, found, root),
+                                headers=headers,
+                            )
+                            if response.status_code == 200:
+                                break
+        except Exception as exc:  # noqa: BLE001 - reported to the Hub
+            logger.exception("Artifact fetch failed for %s", path)
+            response = None
+            error = f"读取产物失败：{type(exc).__name__}"
+        else:
+            error = ""
+
+        if response is None or response.status_code != 200:
+            status = response.status_code if response is not None else "?"
+            await self._send(
+                ws,
+                {
+                    "type": "artifact_response",
+                    "request_id": request_id,
+                    "task_id": task_id,
+                    "ok": False,
+                    "error": error or f"产物不存在或不可读取（HTTP {status}）",
+                },
+            )
+            return
+        data = response.content
+        if len(data) > MAX_ARTIFACT_BYTES:
+            await self._send(
+                ws,
+                {
+                    "type": "artifact_response",
+                    "request_id": request_id,
+                    "task_id": task_id,
+                    "ok": False,
+                    "error": "产物超过 25 MB，暂不支持手机预览",
+                },
+            )
+            return
+        await self._send(
+            ws,
+            {
+                "type": "artifact_response",
+                "request_id": request_id,
+                "task_id": task_id,
+                "ok": True,
+                "content_type": response.headers.get("content-type")
+                or mimetypes.guess_type(artifact_path)[0]
+                or "application/octet-stream",
+                "filename": _artifact_filename(artifact_path),
+                "data": base64.b64encode(data).decode("ascii"),
+            },
+        )
+
+    async def _serve_chat_action(
+        self,
+        ws: Any,
+        frame: dict[str, Any],
+    ) -> None:
+        """Pin or delete one local chat on behalf of the Hub."""
+        request_id = str(frame.get("request_id") or "")
+        chat_id = str(frame.get("chat_id") or "")
+        action = str(frame.get("action") or "")
+        if not request_id:
+            return
+        if action not in {"pin", "delete"} or not chat_id:
+            await self._send(
+                ws,
+                {
+                    "type": "chat_action_response",
+                    "request_id": request_id,
+                    "ok": False,
+                    "error": "unsupported chat action",
+                },
+            )
+            return
+        headers = {"X-Agent-Id": self.args.agent}
+        if self.args.local_token:
+            headers["Authorization"] = "Bearer " + self.args.local_token
+        method = "DELETE" if action == "delete" else "PUT"
+        body = None if action == "delete" else {"pinned": bool(frame.get("pinned"))}
+        try:
+            async with httpx.AsyncClient(
+                timeout=30,
+                follow_redirects=True,
+            ) as client:
+                response = await client.request(
+                    method,
+                    self.local + "/api/chats/" + quote(chat_id),
+                    json=body,
+                    headers=headers,
+                )
+            if response.status_code >= 400:
+                raise RuntimeError(f"HTTP {response.status_code}")
+        except Exception as exc:  # noqa: BLE001 - reported to the Hub
+            logger.exception("Chat action failed: %s %s", action, chat_id)
+            await self._send(
+                ws,
+                {
+                    "type": "chat_action_response",
+                    "request_id": request_id,
+                    "ok": False,
+                    "error": f"{type(exc).__name__}: {exc}",
+                },
+            )
+            return
+        if action == "delete":
+            self._synced_chats.pop(chat_id, None)
+        await self._send(
+            ws,
+            {
+                "type": "chat_action_response",
+                "request_id": request_id,
+                "ok": True,
+            },
+        )
+
+    async def _search_artifact_path(
+        self,
+        client: httpx.AsyncClient,
+        path: str,
+        headers: dict[str, str],
+    ) -> str:
+        """Find a file by basename when the message path is stale."""
+        name = _artifact_filename(path)
+        if not name:
+            return ""
+        wanted = name.casefold()
+        for root in ("project", "workspace"):
+            queue = [""]
+            visited = 0
+            seen = 0
+            while queue and visited < 120 and seen < 5000:
+                directory = queue.pop(0)
+                visited += 1
+                try:
+                    response = await client.get(
+                        self.local + "/api/workspace/tree",
+                        params={
+                            "root": root,
+                            "path": directory,
+                            "limit": 500,
+                        },
+                        headers=headers,
+                    )
+                except Exception:  # noqa: BLE001 - try the next root
+                    continue
+                if response.status_code != 200:
+                    continue
+                try:
+                    data = response.json()
+                except ValueError:
+                    continue
+                entries = data.get("entries") if isinstance(data, dict) else None
+                if not isinstance(entries, list):
+                    continue
+                for entry in entries:
+                    if not isinstance(entry, dict):
+                        continue
+                    seen += 1
+                    entry_path = str(entry.get("path") or "")
+                    if not entry_path:
+                        continue
+                    if entry.get("kind") == "directory":
+                        queue.append(entry_path)
+                        continue
+                    if entry.get("kind") != "file":
+                        continue
+                    entry_name = str(entry.get("name") or "")
+                    if entry_name == name or entry_name.casefold() == wanted:
+                        return entry_path
+        return ""
+
+    async def _serve_cron(self, ws: Any, frame: dict[str, Any]) -> None:
+        """Forward a cron API call from the Hub to this local QwenPaw."""
+        request_id = str(frame.get("request_id") or "")
+        method = str(frame.get("method") or "").upper()
+        path = str(frame.get("path") or "")
+        if not request_id:
+            return
+        if (
+            method not in {"GET", "POST", "PUT", "DELETE"}
+            or not path.startswith("/cron/")
+            or ".." in path
+        ):
+            await self._send(
+                ws,
+                {
+                    "type": "cron_response",
+                    "request_id": request_id,
+                    "status": 400,
+                    "body": {"detail": "unsupported cron request"},
+                },
+            )
+            return
+        headers = {"X-Agent-Id": self.args.agent}
+        if self.args.local_token:
+            headers["Authorization"] = "Bearer " + self.args.local_token
+        body = frame.get("body")
+        try:
+            async with httpx.AsyncClient(
+                timeout=30,
+                follow_redirects=True,
+            ) as client:
+                response = await client.request(
+                    method,
+                    self.local + "/api" + path,
+                    json=body if body is not None and method != "GET" else None,
+                    headers=headers,
+                )
+            content_type = response.headers.get("content-type", "")
+            if "json" in content_type.lower():
+                payload: Any = response.json()
+            else:
+                payload = response.text
+            status = response.status_code
+        except Exception as exc:  # noqa: BLE001 - reported to the Hub
+            logger.exception("Cron request failed: %s %s", method, path)
+            status = 502
+            payload = {"detail": f"{type(exc).__name__}: {exc}"}
+        await self._send(
+            ws,
+            {
+                "type": "cron_response",
+                "request_id": request_id,
+                "status": status,
+                "body": payload,
+            },
+        )
+
+    # ------------------------------------------------------------------
+    # Device mirror sync
+    # ------------------------------------------------------------------
+    async def _sync_loop(self, ws: Any) -> None:
+        await asyncio.sleep(3)
+        while True:
+            try:
+                await self._sync_once(ws)
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001 - sync must never kill the node
+                logger.exception("Device mirror sync failed")
+            await asyncio.sleep(SYNC_INTERVAL_SECONDS)
+
+    def _local_headers(self) -> dict[str, str]:
+        headers = {"X-Agent-Id": self.args.agent}
+        if self.args.local_token:
+            headers["Authorization"] = "Bearer " + self.args.local_token
+        return headers
+
+    async def _local_json(
+        self,
+        client: httpx.AsyncClient,
+        path: str,
+        params: dict[str, Any] | None = None,
+    ) -> Any:
+        response = await client.get(
+            self.local + path,
+            params=params,
+            headers=self._local_headers(),
+        )
+        if response.status_code != 200:
+            return None
+        try:
+            return response.json()
+        except ValueError:
+            return None
+
+    async def _fetch_messages(
+        self,
+        client: httpx.AsyncClient,
+        chat_id: str,
+    ) -> list[dict[str, Any]]:
+        messages: list[dict[str, Any]] = []
+        before: str | None = None
+        for _ in range(2):
+            params: dict[str, Any] = {
+                "limit": 100,
+                "include_app_owned": "false",
+            }
+            if before:
+                params["before"] = before
+            page = await self._local_json(
+                client,
+                "/api/chats/" + quote(chat_id) + "/messages",
+                params=params,
+            )
+            if not isinstance(page, dict):
+                break
+            batch = page.get("messages") or []
+            if isinstance(batch, list):
+                messages = batch + messages
+            before = page.get("next_before")
+            if not page.get("has_more") or not before:
+                break
+        if messages:
+            return messages[-SYNC_MESSAGE_LIMIT:]
+        # Older QwenPaw builds do not expose /chats/{id}/messages; the chat
+        # detail endpoint still returns the bounded history.
+        detail = await self._local_json(
+            client,
+            "/api/chats/" + quote(chat_id),
+            params={
+                "full_history": "false",
+                "include_app_owned": "false",
+            },
+        )
+        if isinstance(detail, dict):
+            batch = detail.get("messages") or []
+            if isinstance(batch, list):
+                return batch[-SYNC_MESSAGE_LIMIT:]
+        return []
+
+    @staticmethod
+    def _content_blocks(message: dict[str, Any]) -> list[Any]:
+        content = message.get("content")
+        return content if isinstance(content, list) else []
+
+    @classmethod
+    def _message_text(cls, message: dict[str, Any]) -> str:
+        parts: list[str] = []
+        for block in cls._content_blocks(message):
+            if not isinstance(block, dict):
+                continue
+            block_type = str(block.get("type") or "").lower()
+            if block_type == "text" and block.get("text"):
+                parts.append(str(block["text"]))
+            elif block_type in {"thinking", "reasoning"}:
+                text = block.get("thinking") or block.get("text")
+                if text:
+                    parts.append(str(text))
+        return "\n".join(parts).strip()
+
+    @classmethod
+    def _tool_call_text(cls, message: dict[str, Any]) -> str:
+        parts: list[str] = []
+        for block in cls._content_blocks(message):
+            if not isinstance(block, dict):
+                continue
+            block_type = str(block.get("type") or "").lower()
+            data = block.get("data") if isinstance(block.get("data"), dict) else {}
+            name = data.get("name") or block.get("name") or ""
+            args = data.get("arguments")
+            if args is None:
+                args = block.get("input", block.get("raw_input"))
+            if name or args is not None:
+                label = str(name or "tool")
+                if args is not None:
+                    label += " " + str(args)
+                parts.append(label.strip())
+        return "\n".join(parts).strip()
+
+    @classmethod
+    def _tool_output_text(cls, message: dict[str, Any]) -> str:
+        parts: list[str] = []
+        for block in cls._content_blocks(message):
+            if not isinstance(block, dict):
+                continue
+            data = block.get("data") if isinstance(block.get("data"), dict) else {}
+            output = data.get("output")
+            if output is None:
+                output = block.get("output")
+            if output is not None:
+                parts.append(str(output))
+        return "\n".join(parts).strip()
+
+    @classmethod
+    def _normalize_messages(
+        cls,
+        messages: list[Any],
+    ) -> list[dict[str, Any]]:
+        reasoning_types = {"reasoning"}
+        tool_call_types = {"plugin_call", "function_call", "mcp_tool_call"}
+        tool_output_types = {
+            "plugin_call_output",
+            "function_call_output",
+            "mcp_tool_call_output",
+        }
+        normalized: list[dict[str, Any]] = []
+        for message in messages:
+            if not isinstance(message, dict):
+                continue
+            role = str(message.get("role") or "")
+            message_type = str(message.get("type") or "message").lower()
+            kind = ""
+            text = ""
+            if message_type in reasoning_types:
+                kind = "reasoning"
+                text = cls._message_text(message)
+            elif message_type in tool_call_types:
+                kind = "tool"
+                text = cls._tool_call_text(message)
+            elif message_type in tool_output_types:
+                kind = "tool_output"
+                text = cls._tool_output_text(message)
+                role = "tool"
+            elif role in {"user", "assistant"} and message_type in {"", "message"}:
+                kind = "message"
+                text = cls._message_text(message)
+            if not kind or not text:
+                continue
+            if len(text) > SYNC_MAX_TEXT:
+                text = text[:SYNC_MAX_TEXT] + "…"
+            normalized.append(
+                {
+                    "id": str(message.get("id") or ""),
+                    "role": role or "assistant",
+                    "type": kind,
+                    "text": text,
+                },
+            )
+        return normalized
+
+    async def _sync_once(self, ws: Any) -> None:
+        async with httpx.AsyncClient(timeout=90) as client:
+            chats = await self._local_json(
+                client,
+                "/api/chats",
+                params={"include_app_owned": "false"},
+            )
+            if isinstance(chats, list):
+                chats = sorted(
+                    chats,
+                    key=lambda chat: str(chat.get("updated_at") or ""),
+                    reverse=True,
+                )[:SYNC_CHAT_LIMIT]
+                payload: list[dict[str, Any]] = []
+                changed: list[dict[str, Any]] = []
+                for chat in chats:
+                    if not isinstance(chat, dict):
+                        continue
+                    chat_id = str(chat.get("id") or "").strip()
+                    if not chat_id:
+                        continue
+                    updated_at = str(chat.get("updated_at") or "")
+                    payload.append(
+                        {
+                            "id": chat_id,
+                            "name": str(chat.get("name") or ""),
+                            "session_id": str(chat.get("session_id") or ""),
+                            "user_id": str(chat.get("user_id") or ""),
+                            "channel": str(chat.get("channel") or ""),
+                            "agent_id": self.args.agent,
+                            "status": str(chat.get("status") or ""),
+                            "created_at": str(chat.get("created_at") or ""),
+                            "updated_at": updated_at,
+                            "message_count": 0,
+                        },
+                    )
+                    if self._synced_chats.get(chat_id) != updated_at:
+                        changed.append({"id": chat_id, "updated_at": updated_at})
+                await self._send(ws, {"type": "sync_chats", "chats": payload})
+
+                for chat in changed:
+                    chat_id = chat["id"]
+                    try:
+                        raw = await self._fetch_messages(client, chat_id)
+                        messages = self._normalize_messages(raw)
+                        await self._send(
+                            ws,
+                            {
+                                "type": "sync_messages",
+                                "chat_id": chat_id,
+                                "messages": messages,
+                            },
+                        )
+                        self._synced_chats[chat_id] = chat["updated_at"]
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception:  # noqa: BLE001 - retry next cycle
+                        logger.exception(
+                            "Device mirror: chat %s sync failed",
+                            chat_id,
+                        )
+
+            jobs = await self._local_json(client, "/api/cron/jobs")
+            if isinstance(jobs, list):
+                jobs = [job for job in jobs[:50] if isinstance(job, dict)]
+                runs: list[dict[str, Any]] = []
+                for job in jobs:
+                    job_id = str(job.get("id") or "").strip()
+                    if not job_id:
+                        continue
+                    history = await self._local_json(
+                        client,
+                        "/api/cron/jobs/" + quote(job_id) + "/history",
+                    )
+                    if not isinstance(history, list):
+                        continue
+                    for record in history[:SYNC_CRON_HISTORY]:
+                        if not isinstance(record, dict):
+                            continue
+                        runs.append(
+                            {
+                                "job_id": job_id,
+                                "run_at": str(record.get("run_at") or ""),
+                                "status": str(record.get("status") or ""),
+                                "error": str(record.get("error") or ""),
+                                "trigger": str(record.get("trigger") or ""),
+                            },
+                        )
+                await self._send(
+                    ws,
+                    {"type": "sync_cron", "jobs": jobs, "runs": runs},
+                )
 
     # ------------------------------------------------------------------
     async def _send(self, ws: Any, payload: dict[str, Any]) -> None:
@@ -360,6 +1058,8 @@ def _assistant_text(data: dict[str, Any]) -> str:
     lines: list[str] = []
     for message in output:
         if not isinstance(message, dict) or message.get("role") != "assistant":
+            continue
+        if message.get("type") not in (None, "", "message"):
             continue
         for block in message.get("content") or []:
             if isinstance(block, dict) and block.get("type") == "text":

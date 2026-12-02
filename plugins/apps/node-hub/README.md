@@ -17,29 +17,53 @@
      ┌─────────┴─────────┐
      ▼                   ▼
 ┌─────────────┐     ┌─────────────┐
-│ 书房电脑     │     │ 客厅主机     │
-│ node agent  │     │ node agent  │
-│ QwenPaw:8088│     │ QwenPaw:8088│
+│ Windows PC  │     │ macOS       │
+│ 插件内置节点 │     │ 插件内置节点 │
 │ 仅监听本机   │     │ 仅监听本机   │
 └─────────────┘     └─────────────┘
 ```
 
-PC 端的 QwenPaw **不需要对外开放端口**：node agent 只发起出站连接，任务在本机执行，
+PC 端的 QwenPaw **不需要对外开放端口**：节点只发起出站连接，任务在本机执行，
 沙箱、工具守卫、审批、记忆、Skills 全部沿用本机配置。
 
-## 一、NAS 上安装插件
+推荐使用 **插件内置节点模式**（Windows / macOS 桌面 App 安装同一个 node-hub 插件，
+在「本机节点」卡片里配置即可），也可以继续用独立 `agent.py`。
 
-把整个 `plugins/apps/node-hub` 目录复制到 NAS 的 QwenPaw 插件目录，然后重启：
+| 角色 | 装在哪 | 关键配置 |
+| --- | --- | --- |
+| NAS / 云端 | NAS 上的 QwenPaw | 安装插件，作为 Hub；手机访问 `/api/node-hub/m` |
+| Windows | Windows 上的 QwenPaw App | 安装同一插件 → 本机节点卡片 → Hub 地址 + 令牌 |
+| macOS | macOS 上的 QwenPaw App | 同上；端口看 `~/.qwenpaw/desktop_port` |
+| 手机 | 浏览器 | 打开 NAS 的 `/api/node-hub/m?token=<Bearer Token>` |
 
-```bash
-# 方式 1：命令行安装（推荐）
-qwenpaw plugin install ./node-hub
+> 插件版本：**0.9.15**（内置节点、设备数据镜像、审批、产物、定时任务）。
+> 旧版本没有「本机节点」卡片，也没有设备历史同步。
 
-# 方式 2：直接复制
-cp -r node-hub ~/.qwenpaw/plugins/node-hub
-```
+## 一、NAS 云端（Hub）配置
 
-重启后打开：
+NAS 作为 Hub，只需要安装插件并保持 QwenPaw 运行。
+
+**安装方式**
+
+1. 扩展 → 插件 →「安装插件」，上传 `node-hub-0.9.15.zip`（推荐）
+2. 或命令行：
+   ```bash
+   qwenpaw plugin install ./node-hub
+   ```
+3. 或直接复制：
+   ```bash
+   # 非 Docker
+   cp -r node-hub ~/.qwenpaw/plugins/node-hub
+   # Docker（插件目录在挂载卷里）
+   cp -r node-hub /path/to/qwenpaw-data/plugins/node-hub
+   ```
+
+Docker 镜像的默认路径：
+- 工作目录：`/app/working`
+- 插件目录：`/app/working/plugins/node-hub`
+- 对应宿主机挂载卷：`qwenpaw-data`
+
+**打开页面**
 
 ```
 http://<NAS地址>:8088/api/node-hub/ui
@@ -48,16 +72,58 @@ http://<NAS地址>:8088/api/node-hub/ui
 如果开启了 Web 登录认证，先登录控制台，或访问
 `http://<NAS地址>:8088/api/node-hub/ui?token=<你的 Bearer Token>`。
 
+手机端使用精简的聊天界面（默认进入「云电脑」，左上角菜单切换设备、新建任务、
+查看历史；执行过程会以步骤列表展开，最终总结流式输出）：
+
+```
+http://<NAS地址>:8088/api/node-hub/m?token=<你的 Bearer Token>
+```
+
+建议在手机浏览器里「添加到主屏幕」，用起来和 App 一样。
+
+手机端还支持：
+
+- Markdown 渲染（标题、列表、代码块、表格、链接、图片）
+- 工具审批卡片：任务需要审批时，直接点「允许 / 拒绝」；云端任务立即生效，
+  远程任务会转发到对应设备执行。审批在设备 Console 里被处理时，手机端也会
+  自动收起卡片。
+- 产物卡片：生成的文件会显示在对话里，点击预览，右侧按钮下载。云端和远程
+  设备的产物都通过 Hub 中转；支持图片、PDF、Markdown/文本、音视频预览，
+  其他类型直接下载，单文件上限 25 MB。
+- 定时任务：可按「所有设备 / 云电脑 / 绑定设备」筛选，任务与结果两个标签，
+  支持运行、暂停/启用、删除；「＋」可以自定义新建（周期/间隔/单次）或切到
+  对话让 Agent 帮你创建。结果条目可以点开，复用任务执行界面查看命令/提示词、步骤、执行结果和错误；
+执行过程中生成的文件会显示成可预览/下载的产物卡片。
+- 设备数据镜像：节点上线时及每 5 分钟把最近 200 个会话（每个会话最近 200 条
+  文本消息）和定时任务/最近 50 次运行结果同步到 Hub；手机端任务列表会合并
+  设备同步的全部会话（云图标表示来自云端镜像，点击查看历史），离线定时任务
+  也直接读云端镜像，默认保留 90 天。附件/图片/音频不会同步。云电脑会直接读取
+  NAS 上 QwenPaw 的全部会话，名称与 NAS 侧一致；列表每 15 秒刷新，打开的会话
+  每 5 秒刷新。
+- 发现页：资料库、专家、技能、连接器、项目；技能和连接器默认从 NAS 云端读取。
+- 我的页：主题色、偏好设置、存储空间、智能设备，以及头像管理、外观、消息展示、
+  设置、教程、更新日志、常见问题、功能演示、GitHub、关于 QwenPaw。
+
+### NAS 侧检查清单
+
+- QwenPaw 版本 ≥ 2.2，node-hub 插件 **0.9.15**
+- 端口映射不要只绑 `127.0.0.1`，否则 Windows / Mac 连不进来
+  （绑 NAS 的 Tailscale IP，或 `0.0.0.0` + 防火墙限制）
+- 开启 Web 登录认证时，记好 Bearer Token；手机和页面都要带 `?token=`
+- 云端节点 `cloud` 会自动显示「在线」，不需要额外 agent
+- 保持 NAS 常开；手机、Windows、Mac 在同一个 Tailscale 网络
+
 ### Docker / Tailscale 注意
 
-- QwenPaw 跑在 Docker 里时，把插件目录放进**挂载出来的** `~/.qwenpaw/plugins`
-  （容器内路径通常是 `/root/.qwenpaw/plugins`），然后重启容器。
-- 电脑端的 agent 必须能访问到 NAS 的 8088 端口：
+- QwenPaw 跑在 Docker 里时，把插件目录放进**挂载出来的工作目录**：
+  官方镜像的容器内路径是 `/app/working/plugins/node-hub`，对应宿主机
+  `qwenpaw-data` 卷；旧版/自定义镜像才可能是 `/root/.qwenpaw/plugins`。
+- Windows / Mac 节点必须能访问到 NAS 的 8088 端口：
   - 端口映射不要只绑 `127.0.0.1`，可以绑 NAS 的 Tailscale IP：
     `-p 100.x.y.z:8088:8088`；
   - 或者用 `tailscale serve --bg 8088` 暴露 HTTPS，电脑端改填
     `--hub wss://<nas>.<tailnet>.ts.net`（WebSocket 会走同一条代理）。
-- 手机访问同一个地址即可，不需要额外 App。
+- 手机访问 `/api/node-hub/m` 即可，不需要额外 App；建议添加到主屏幕。
 
 ## 二、创建节点
 
@@ -68,26 +134,122 @@ http://<NAS地址>:8088/api/node-hub/ui
 
 页面同时给出可以直接复制的启动命令。
 
-## 三、在电脑上启动 node agent
+### 云端（本机）节点
+
+调度中心自己的 QwenPaw 会作为一个内置节点 `cloud`（显示为「云端（本机）」）
+自动出现在节点列表里，**始终在线，无需额外启动 agent**。派发到它时，任务直接在
+NAS 上的 QwenPaw 里执行。
+
+可选环境变量：
+
+| 变量 | 说明 |
+| --- | --- |
+| `NODE_HUB_LOCAL_AGENT` | 本机执行使用的 Agent，默认 `default` |
+| `NODE_HUB_LOCAL_AUTO_APPROVE` | `1` 时自动批准本机工具审批（谨慎） |
+| `NODE_HUB_LOCAL_TOKEN` | 本机开启认证且需要 Bearer 时填写 |
+
+本机任务的审批会转发到手机/Hub 页面；也可以直接在 NAS 的 Console 里处理。
+
+### 用桌面 App 自己当节点（插件内置模式，推荐）
+
+macOS / Windows 的 QwenPaw 桌面 App 安装同一个 `node-hub` 插件后，由 App 自己
+作为节点连到 NAS，**不需要再运行 `agent.py`**。
+
+通用步骤：
+
+1. 在 App 的「扩展 → 插件 → 安装插件」上传 `node-hub-0.9.15.zip`
+2. 在 NAS 的 Hub 页面「＋ 添加节点」，填名称（如 `Windows`），复制一次性令牌
+3. 在节点电脑打开插件页：`http://127.0.0.1:<App端口>/api/node-hub/ui`
+4. 在「本机节点」卡片填：
+   - Hub 地址：`ws://100.x.y.z:8088`
+   - 节点 ID：例如 `win-pc` / `mac`（必须唯一，不能用 `cloud`）
+   - 显示名称：`Windows` / `MacBook`
+   - 接入令牌：第 2 步的令牌
+   - Agent：`default`
+5. 勾选「启用本机节点」→「保存并连接」
+6. 回到 NAS Hub 页面确认节点显示「在线」
+
+配置保存在 `~/.qwenpaw/node-hub/node-config.json`（权限 0600），由 App 内的插件
+维护；App 退出时节点自动离线，重新打开会自动重连。
+
+#### Windows 端
+
+1. 启动 Windows 上的 QwenPaw Desktop App
+2. 安装 node-hub 0.9.15 插件
+3. 查 App 的后端端口（PowerShell）：
+   ```powershell
+   Get-Content "$env:USERPROFILE\.qwenpaw\desktop_port"
+   ```
+   如果用的是 pip/服务版，默认 `8088`。
+4. 打开插件页：
+   ```
+   http://127.0.0.1:<端口>/api/node-hub/ui
+   ```
+5. 按通用步骤填「本机节点」卡片，节点 ID 建议 `win-pc`
+6. 在 NAS Hub 看到 `win-pc` 在线后，用手机选择该节点测试任务/审批
+
+Windows 端注意事项：
+- Windows 防火墙通常不拦截出站连接；不需要给 Windows 开入站端口
+- 如果 App 端口是随机端口，以 `desktop_port` 文件为准
+- 不要同时运行旧的 `agent.py`，否则同一个节点 ID 会互相顶掉
+- 端口只监听 `127.0.0.1` 是正常的，节点通过出站 WebSocket 连 NAS
+
+#### macOS 端
+
+1. 启动 `QwenPaw Desktop.app`
+2. 安装 node-hub 0.9.15 插件
+3. 查 App 后端端口并打开插件页：
+   ```bash
+   cat ~/.qwenpaw/desktop_port
+   open "http://127.0.0.1:$(cat ~/.qwenpaw/desktop_port)/api/node-hub/ui"
+   ```
+4. 按通用步骤填「本机节点」卡片，节点 ID 建议 `mac`
+5. NAS Hub 显示 `mac` 在线即可
+
+macOS 端注意事项：
+- 如果之前用独立 connector，先停掉它：`pkill -f "agent.py --hub"`
+- 插件模式下不需要 App 自带的 Python 路径，也不需要 `PYTHONPATH`
+- Mac 合盖休眠时节点会离线；需要常开时在「电池/电源」里允许不休眠
+
+## 三、独立 node agent（可选）
+
+> 优先使用上面的「插件内置节点模式」。这一节适合无法安装插件、或没有桌面 App
+> 的 Linux / 服务器环境。独立 agent 和插件内置模式**不要同时运行**。
 
 node agent 是一个独立小脚本，只需要 Python 3.10+ 以及 `websockets`、`httpx`
-（QwenPaw 的依赖里已经包含）。推荐直接用 QwenPaw 的虚拟环境运行。
+（QwenPaw 的依赖里已经包含）。
 
 ### Windows
 
 ```powershell
 cd plugins\apps\node-hub\node
 & "C:\path\to\qwenpaw\.venv\Scripts\python.exe" agent.py `
-  --hub ws://nas:8088 `
+  --hub ws://100.x.y.z:8088 `
   --token <TOKEN> `
-  --node-id study-pc `
-  --name "书房电脑"
+  --node-id win-pc `
+  --name "Windows" `
+  --local "http://127.0.0.1:<QwenPaw端口>"
 ```
+`<QwenPaw端口>` 用 `%USERPROFILE%\.qwenpaw\desktop_port` 里的值；服务版默认 `8088`。
 
-### Linux / macOS
+### Linux
 
 ```bash
-python agent.py --hub ws://nas:8088 --token <TOKEN> --node-id study-pc --name "书房电脑"
+python agent.py --hub ws://100.x.y.z:8088 --token <TOKEN> \
+  --node-id study-pc --name "书房电脑" --local http://127.0.0.1:8088
+```
+
+### macOS（使用 App 自带的 Python）
+
+如果不想装系统 Python，可以直接用桌面 App 内置的解释器：
+
+```bash
+cd ~/QwenPawNode
+PYTHONPATH="/Applications/QwenPaw Desktop.app/Contents/Resources/binaries/channel-runtime/site" \
+"/Applications/QwenPaw Desktop.app/Contents/Resources/binaries/python-runtime/python/bin/python3" \
+agent.py --hub ws://100.x.y.z:8088 --token <TOKEN> \
+  --node-id mac --name "MacBook" \
+  --local "http://127.0.0.1:$(cat ~/.qwenpaw/desktop_port)"
 ```
 
 ### 用环境变量（适合写进服务）
@@ -168,6 +330,25 @@ curl "http://nas:8088/api/node-hub/tasks/<task_id>/events?after=0"
 curl -X POST http://nas:8088/api/node-hub/tasks/<task_id>/cancel
 ```
 
+### 4. 设备数据镜像
+
+节点上线时立即同步一次，之后每 5 分钟增量同步：
+
+- 最近 **200 个会话**，每个会话最近 **200 条文本消息**
+- 全部定时任务 + 最近 **50 次运行结果**
+- 数据存到 NAS 的 `~/.qwenpaw/node-hub/node-hub.db`（Docker 为
+  `/app/working/node-hub/node-hub.db`），默认保留 **90 天**
+- 附件、图片、音频不会同步，只同步文本
+
+手机端行为：
+
+- 任务列表会合并「Hub 派发的任务」和「设备已同步的全部会话」；云端镜像
+  会话带云图标，点击查看完整历史
+- 定时任务离线时自动读云端镜像，只读展示任务和运行结果
+- 新装节点或刚重连时，等 3 秒左右会完成第一次同步；之后最多滞后 5 分钟
+
+如果想立即刷新，重启节点连接（App 重开或重启 agent）即可。
+
 ## 五、安全边界
 
 1. **节点令牌**只存 SHA-256 摘要，明文只在创建/重置时显示一次。泄漏后在页面
@@ -176,8 +357,10 @@ curl -X POST http://nas:8088/api/node-hub/tasks/<task_id>/cancel
    `QWENPAW_AUTH_ENABLED=true`，并为 `allow_no_auth_hosts` 只保留 `127.0.0.1`。
    node agent 的 WebSocket 有独立令牌，不依赖 Web 登录态。
 3. **PC 端 QwenPaw 保持 `127.0.0.1` 监听**，不要绑定 `0.0.0.0`。
-4. **审批默认留在本机**：任务需要高危工具审批时，页面只显示「需要审批」，
-   要批准得在那台电脑上操作。确实可信的机器可以加 `--auto-approve`。
+4. **审批会转发到手机**：任务需要高危工具审批时，手机/Hub 页面会出现审批卡片，
+   点「允许/拒绝」即可；也可以在那台电脑的 Console 里处理。确实可信的机器
+   可以在「本机节点」卡片勾选「自动批准审批」，独立 agent 则用
+   `--auto-approve` / `NODE_HUB_AUTO_APPROVE=1`。
 5. 远程节点的输出按文本回传；涉及大文件时，让 Agent 把结果写到共享目录
    （NAS 挂载/SMB）而不是从对话里传。
 
@@ -188,13 +371,23 @@ curl -X POST http://nas:8088/api/node-hub/tasks/<task_id>/cancel
   会排队，节点上线后自动投递。
 - 不做跨节点文件同步，也不做多节点并行拆分——需要并行时，建多个节点分别派发。
 - 事件保留 7 天（启动时清理），任务记录长期保留。
+- 设备数据镜像默认同步最近 200 个会话、每个会话最近 200 条文本消息、
+  定时任务最近 50 次结果，保留 90 天；附件/图片/音频不同步。
+- 设备离线时，手机看到的是最近一次同步的只读镜像；运行/暂停/删除等操作
+  需要设备在线。
 
 ## 七、排障
 
 | 现象 | 排查 |
 | --- | --- |
 | 页面 404 | 插件没加载：`qwenpaw plugin list` 看是否有 `node-hub`，重启后再看日志 |
-| 节点一直离线 | agent 日志里的连接错误；确认 `ws://nas:8088` 在 PC 上可访问（`curl`/浏览器打开 NAS 页面） |
-| 任务报「连不上本机 QwenPaw」 | PC 上 QwenPaw 没启动，或端口不是 8088 |
-| 任务一直「执行中」 | 本机在等审批；去那台电脑的 Console 批准，或使用 `--auto-approve` |
+| 没有「本机节点」卡片 | 插件版本低于 0.8.0；安装 `node-hub-0.9.15.zip` |
+| Windows / Mac 插件页打不开 | 先确认 App 在运行；端口看 `~/.qwenpaw/desktop_port`（Windows 是 `%USERPROFILE%\.qwenpaw\desktop_port`） |
+| 节点一直离线 | 检查 Hub 地址、Tailscale、NAS 端口；在节点电脑执行 `curl http://100.x.y.z:8088/api/version` |
+| 两个节点互相顶掉 | 同一个节点 ID 同时跑了插件内置模式和独立 `agent.py`；停掉其中一个 |
+| 任务报「连不上本机 QwenPaw」 | 节点电脑上的 QwenPaw 没启动，或 `--local` / `desktop_port` 不对 |
+| 任务一直「执行中」 | 本机在等审批；在手机或那台电脑的 Console 批准 |
+| 手机看不到全部会话 | 等第一次同步（约 3 秒~5 分钟）；附件/图片不会同步；确认节点版本 0.9.15 |
+| 切到 Mac 却显示云端定时任务 | 0.7.1 之前的问题；升级到 0.9.15 |
+| 离线定时任务是只读 | 预期行为；运行/暂停/删除需要设备在线 |
 | 401 | NAS 开了认证，页面用 `?token=` 或在控制台登录后再打开 |

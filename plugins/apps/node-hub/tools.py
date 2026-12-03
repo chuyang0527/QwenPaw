@@ -46,7 +46,7 @@ async def dispatch_node_task(
     node: str,
     prompt: str,
     session_id: str = "",
-    wait_seconds: int = 60,
+    wait_seconds: int = 180,
 ) -> ToolChunk:
     """把一条任务派发到云端或远程电脑上的 QwenPaw 执行，并等待/回传结果。
 
@@ -62,7 +62,7 @@ async def dispatch_node_task(
             对话的上下文，请把路径、目标、约束写清楚。
         session_id (str, optional): 远程会话 ID。留空表示每次新建会话；
             需要连续多轮操作同一批文件时，传同一个 session_id。
-        wait_seconds (int, optional): 等待执行完成的最长秒数，默认 60，
+        wait_seconds (int, optional): 等待执行完成的最长秒数，默认 180，
             最大 600。设为 0 表示只派发不等待。
 
     Returns:

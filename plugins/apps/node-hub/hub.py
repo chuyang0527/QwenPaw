@@ -149,14 +149,21 @@ def _local_headers(agent: str) -> dict[str, str]:
 
 def _assistant_text(data: dict[str, Any]) -> str:
     """Extract the latest full assistant text from one console SSE event."""
+    messages: list[Any] = []
     output = data.get("output")
-    if not isinstance(output, list):
-        return ""
+    if isinstance(output, list):
+        messages.extend(output)
+    if isinstance(data.get("content"), list):
+        messages.insert(
+            0,
+            {
+                "role": data.get("role"),
+                "content": data["content"],
+            },
+        )
     lines: list[str] = []
-    for message in output:
+    for message in messages:
         if not isinstance(message, dict) or message.get("role") != "assistant":
-            continue
-        if message.get("type") not in (None, "", "message"):
             continue
         for block in message.get("content") or []:
             if isinstance(block, dict) and block.get("type") == "text":

@@ -2203,6 +2203,14 @@
     }
     return "";
   }
+  function taskText(task, trace) {
+    // A finished run's persisted result is authoritative: the trace can end
+    // with an earlier "I'll handle this" message before the final report.
+    if (task && task.status === "done" && String(task.result || "").trim()) {
+      return task.result;
+    }
+    return (trace ? finalTextOf(trace) : "") || (task && task.result) || "";
+  }
   function stepsOf(trace) {
     if (!trace) return [];
     let finalId = null;
@@ -2451,7 +2459,7 @@
   }
   function renderArtifacts(task) {
     const trace = state.trace[task.task_id];
-    const text = (trace ? finalTextOf(trace) : "") || task.result || "";
+    const text = taskText(task, trace);
     const artifacts = artifactsOf(trace, text);
     if (!artifacts.length) return "";
     const first = artifacts[0];
@@ -2867,7 +2875,7 @@
       for (let i = live.length - 1; i >= 0; i -= 1) {
         const task = live[i];
         const trace = state.trace[task.task_id];
-        const text = (trace ? finalTextOf(trace) : "") || task.result || "";
+        const text = taskText(task, trace);
         if (text) return text;
       }
       return "";
@@ -2876,7 +2884,7 @@
     for (let i = tasks.length - 1; i >= 0; i -= 1) {
       const task = tasks[i];
       const trace = state.trace[task.task_id];
-      const text = (trace ? finalTextOf(trace) : "") || task.result || "";
+      const text = taskText(task, trace);
       if (text) return text;
     }
     return "";
@@ -3017,14 +3025,14 @@
           (task.session_id || ("task-" + task.task_id)) === current.session_id);
       live.forEach((task) => {
         const trace = state.trace[task.task_id];
-        const text = (trace ? finalTextOf(trace) : "") || task.result || "";
+        const text = taskText(task, trace);
         artifactsOf(trace, text).forEach((artifact) => add(source, artifact));
       });
       historyArtifacts(state.deviceMessages).forEach((artifact) => add(source, artifact));
     } else {
       tasksForSession().forEach((task) => {
         const trace = state.trace[task.task_id];
-        const text = (trace ? finalTextOf(trace) : "") || task.result || "";
+        const text = taskText(task, trace);
         const source = {
           taskId: task.task_id,
           node: task.node_id,
@@ -4246,7 +4254,7 @@
       }
       html += renderSteps(task, trace, true);
       html += renderApprovals(task);
-      const text = (trace ? finalTextOf(trace) : "") || task.result || "";
+      const text = taskText(task, trace);
       if (text) {
         html += '<div class="msg assistant"><div class="bubble md">' +
           renderMarkdown(text) + "</div></div>";
@@ -4343,7 +4351,7 @@
     tasks.forEach((task, index) => {
       html += '<div class="msg user"><div class="bubble">' + esc(task.prompt) + "</div></div>";
       const trace = state.trace[task.task_id];
-      const text = (trace ? finalTextOf(trace) : "") || task.result || "";
+      const text = taskText(task, trace);
       html += renderSteps(task, trace, index === tasks.length - 1);
       html += renderApprovals(task);
       if (text) {

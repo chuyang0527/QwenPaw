@@ -189,6 +189,28 @@ async def mobile_ui() -> HTMLResponse:
 # ----------------------------------------------------------------------
 # Online update
 # ----------------------------------------------------------------------
+async def _github_head_url(client: httpx.AsyncClient, url: str) -> str:
+    """Pin a raw GitHub ``main`` URL to its current commit to bypass CDN cache."""
+    marker = "raw.githubusercontent.com/"
+    if marker not in url or "/main/" not in url:
+        return ""
+    try:
+        tail = url.split(marker, 1)[1]
+        owner_repo, rest = tail.split("/main/", 1)
+        api = f"https://api.github.com/repos/{owner_repo}/commits/main"
+        response = await client.get(
+            api,
+            headers={"Accept": "application/vnd.github+json"},
+        )
+        response.raise_for_status()
+        sha = str(response.json().get("sha") or "")
+        if sha:
+            return f"https://raw.githubusercontent.com/{owner_repo}/{sha}/{rest}"
+    except Exception:  # noqa: BLE001 - fall back to the branch URL
+        return ""
+    return ""
+
+
 @router.get("/update")
 async def check_update() -> dict[str, Any]:
     """Compare the installed version with the online release manifest."""
@@ -200,7 +222,13 @@ async def check_update() -> dict[str, Any]:
         timeout=15,
         follow_redirects=True,
     ) as client:
+        candidates: list[str] = []
         for url in _UPDATE_MANIFEST_URLS:
+            pinned = await _github_head_url(client, url)
+            if pinned:
+                candidates.append(pinned)
+            candidates.append(url)
+        for url in candidates:
             try:
                 response = await client.get(
                     url,

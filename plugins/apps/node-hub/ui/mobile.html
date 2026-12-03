@@ -2251,6 +2251,18 @@
       return;
     }
     if (type === "data" && block.data) ingestToolData(item, block.data);
+    if (["file", "image", "audio", "video"].includes(type)) {
+      const source = block.source && typeof block.source === "object"
+        ? block.source : {};
+      const paths = [
+        block.url, block.path, block.file_path, block.filePath,
+        source.url, source.path, source.file_path, source.filePath,
+      ];
+      paths.filter(Boolean).forEach((value) => {
+        if (!item.artifacts) item.artifacts = [];
+        item.artifacts.push(String(value));
+      });
+    }
   }
   function ingestMessage(trace, message) {
     if (message.role === "user") return;
@@ -2269,6 +2281,7 @@
       item.output = "";
       item.name = "";
       item.args = "";
+      item.artifacts = [];
     }
     if (Array.isArray(message.content)) {
       message.content.forEach((block) => ingestBlock(item, block));
@@ -2530,7 +2543,11 @@
     if (trace) {
       trace.order.forEach((id) => {
         const item = trace.items[id];
-        if (!item || item.kind !== "tool") return;
+        if (!item) return;
+        if (Array.isArray(item.artifacts)) {
+          item.artifacts.forEach((path) => add(path));
+        }
+        if (item.kind !== "tool") return;
         const tool = String(item.name || "").replace(/[^a-z0-9]/gi, "").toLowerCase();
         if (!FILE_TOOLS.has(tool)) return;
         let params = null;
@@ -3733,7 +3750,7 @@
       "</div></div>").join("");
     view.innerHTML =
       '<div class="simple-page">' +
-      simpleHeader("智能设备", true) +
+      simpleHeader("节点设备", true) +
       '<div class="dev-toolbar"><button class="dev-add" id="devAdd">＋ 添加节点</button></div>' +
       '<div class="dev-list">' +
       (rows || '<div class="dev-empty">还没有节点，点「添加节点」生成接入令牌。</div>') +
@@ -5684,7 +5701,7 @@
       '<div class="menu-card">' +
       menuRow("palette", "主题色", themeLabel(), 'data-theme-row="1"') +
       menuRow("play", "自动朗读", state.autoRead ? "已开启" : "已关闭", 'data-autoread="1"') +
-      menuRow("grid", "智能设备", "管理节点 · 已绑定 " + (state.nodes.length + 1) + " 台", 'data-devices="1"') +
+      menuRow("grid", "节点设备", "添加节点 · 已绑定 " + (state.nodes.length + 1) + " 台", 'data-devices="1"') +
       "</div>" +
       '<div class="menu-card">' +
       menuRow("download", "插件更新", "检查在线新版本", 'data-plugin-update="1"') +

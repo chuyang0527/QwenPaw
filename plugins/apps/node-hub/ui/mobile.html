@@ -901,6 +901,18 @@
   .session-cloud svg{width:14px;height:14px}
   .session-pin{display:inline-flex;color:var(--green);margin-right:4px;vertical-align:-2px}
   .session-pin svg{width:13px;height:13px}
+  .session-group{
+    display:flex;align-items:center;gap:8px;width:100%;
+    padding:9px 4px;margin-top:4px;background:transparent;border:none;
+    color:var(--sub);font-size:13px;font-family:inherit;text-align:left;
+  }
+  .session-group .chev{display:flex;transition:transform .2s;transform:rotate(0)}
+  .session-group.closed .chev{transform:rotate(-90deg)}
+  .session-group .g-label{flex:1 1 auto}
+  .session-group .count{
+    background:var(--soft);border-radius:999px;padding:1px 8px;font-size:11px;
+  }
+  .session-group .lock{font-size:11px;opacity:.7}
   .drawer-empty{color:var(--sub);font-size:14px;padding:12px 8px}
 
 
@@ -1662,6 +1674,7 @@
     tab: "chat",
     trace: {},
     stepsOpen: {},
+    sessionGroups: {},
     artifactsOpen: {},
     traceLoading: {},
     approvals: {},
@@ -3741,40 +3754,71 @@
       list.innerHTML = '<div class="drawer-empty">还没有任务，点上面新建。</div>';
       return;
     }
+    const buckets = {
+      chat: { label: "未分组", locked: false, entries: [] },
+      cron: { label: "定时任务对话", locked: true, entries: [] },
+      subagent: { label: "与子智能体的对话", locked: true, entries: [] },
+    };
     entries.forEach((entry) => {
-      const button = document.createElement("button");
-      const currentChat = state.deviceChat &&
-        (entry.kind === "history" && entry.chat &&
-          (entry.chat.chat_id || entry.chat.id) === state.deviceChat.chat_id);
-      button.className = "session" + (
-        (entry.kind === "hub" && entry.session.id === state.sessionId) || currentChat
-          ? " current" : ""
-      );
-      const badge = entry.kind === "history"
-        ? '<span class="session-cloud" title="云端同步">' + ICONS.cloud + "</span>"
-        : "";
-      const pin = state.pins.has(entryPinKey(entry))
-        ? '<span class="session-pin" title="置顶">' + ICONS.pin + "</span>"
-        : "";
-      button.innerHTML =
-        '<span class="t">' + badge + pin + esc(entry.title) + "</span>" +
-        '<span class="time">' + esc(entry.ts ? ago(entry.ts) : "") + "</span>";
-      button.onclick = () => {
-        if (entry.kind === "history") {
-          openDeviceChat(entry.chat);
-          return;
-        }
-        state.tab = "chat";
-        clearDeviceChat();
-        state.sessionId = entry.session.id;
-        state.sessionTitle = entry.title;
-        state.forceScroll = true;
-        document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.getAttribute("data-tab") === "chat"));
-        closeDrawer();
-        renderAll();
-        hydrateSession();
+      const source = entry.kind === "history" && entry.chat
+        ? (entry.chat.source || "chat")
+        : "chat";
+      (buckets[source] || buckets.chat).entries.push(entry);
+    });
+    ["chat", "cron", "subagent"].forEach((key) => {
+      const group = buckets[key];
+      if (!group.entries.length) return;
+      const open = state.sessionGroups[key] !== undefined
+        ? state.sessionGroups[key]
+        : key === "chat";
+      const header = document.createElement("button");
+      header.className = "session-group" + (open ? "" : " closed");
+      header.innerHTML =
+        '<span class="chev">' + ICONS.chevronDown + "</span>" +
+        '<span class="g-label">' + esc(group.label) + "</span>" +
+        '<span class="count">' + group.entries.length + "</span>" +
+        (group.locked ? '<span class="lock">🔒</span>' : "");
+      header.onclick = () => {
+        state.sessionGroups[key] = !open;
+        renderSessions();
       };
-      list.appendChild(button);
+      list.appendChild(header);
+      if (!open) return;
+      group.entries.forEach((entry) => {
+        const button = document.createElement("button");
+        const currentChat = state.deviceChat &&
+          (entry.kind === "history" && entry.chat &&
+            (entry.chat.chat_id || entry.chat.id) === state.deviceChat.chat_id);
+        button.className = "session" + (
+          (entry.kind === "hub" && entry.session.id === state.sessionId) || currentChat
+            ? " current" : ""
+        );
+        const badge = entry.kind === "history"
+          ? '<span class="session-cloud" title="云端同步">' + ICONS.cloud + "</span>"
+          : "";
+        const pin = state.pins.has(entryPinKey(entry))
+          ? '<span class="session-pin" title="置顶">' + ICONS.pin + "</span>"
+          : "";
+        button.innerHTML =
+          '<span class="t">' + badge + pin + esc(entry.title) + "</span>" +
+          '<span class="time">' + esc(entry.ts ? ago(entry.ts) : "") + "</span>";
+        button.onclick = () => {
+          if (entry.kind === "history") {
+            openDeviceChat(entry.chat);
+            return;
+          }
+          state.tab = "chat";
+          clearDeviceChat();
+          state.sessionId = entry.session.id;
+          state.sessionTitle = entry.title;
+          state.forceScroll = true;
+          document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.getAttribute("data-tab") === "chat"));
+          closeDrawer();
+          renderAll();
+          hydrateSession();
+        };
+        list.appendChild(button);
+      });
     });
   }
   async function loadDeviceChats() {
@@ -3800,6 +3844,7 @@
             session_id: chat.session_id,
             user_id: chat.user_id,
             channel: chat.channel,
+            source: chat.source || "chat",
             name: chat.name,
             updated_at: chat.updated_at,
             pinned: !!chat.pinned,

@@ -1,5 +1,5 @@
 {
-  "version": "0.9.40",
-  "zip": "node-hub-0.9.40.zip",
-  "notes": "我的页面去掉跳转项，保留控制台入口"
+  "version": "0.9.41",
+  "zip": "node-hub-0.9.41.zip",
+  "notes": "任务列表按 QwenPaw 默认分组"
 }

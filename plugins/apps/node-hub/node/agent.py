@@ -993,6 +993,7 @@ class NodeAgent:
                             "channel": str(chat.get("channel") or ""),
                             "agent_id": self.args.agent,
                             "status": str(chat.get("status") or ""),
+                            "source": str(chat.get("source") or "chat"),
                             "created_at": str(chat.get("created_at") or ""),
                             "updated_at": updated_at,
                             "message_count": 0,

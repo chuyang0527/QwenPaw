@@ -85,6 +85,7 @@ CREATE TABLE IF NOT EXISTS device_chats (
     channel       TEXT NOT NULL DEFAULT '',
     agent_id      TEXT NOT NULL DEFAULT '',
     status        TEXT NOT NULL DEFAULT '',
+    source        TEXT NOT NULL DEFAULT 'chat',
     created_at    TEXT,
     updated_at    TEXT,
     message_count INTEGER NOT NULL DEFAULT 0,
@@ -628,14 +629,15 @@ class Store:
                     continue
                 self._conn.execute(
                     "INSERT INTO device_chats (node_id, chat_id, name, "
-                    "session_id, user_id, channel, agent_id, status, "
+                    "session_id, user_id, channel, agent_id, status, source, "
                     "created_at, updated_at, message_count, synced_at) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                     "ON CONFLICT(node_id, chat_id) DO UPDATE SET "
                     "name=excluded.name, session_id=excluded.session_id, "
                     "user_id=excluded.user_id, channel=excluded.channel, "
                     "agent_id=excluded.agent_id, "
-                    "status=excluded.status, created_at=excluded.created_at, "
+                    "status=excluded.status, source=excluded.source, "
+                    "created_at=excluded.created_at, "
                     "updated_at=excluded.updated_at, "
                     "synced_at=excluded.synced_at",
                     (
@@ -647,6 +649,7 @@ class Store:
                         str(chat.get("channel") or ""),
                         str(chat.get("agent_id") or ""),
                         str(chat.get("status") or ""),
+                        str(chat.get("source") or "chat"),
                         str(chat.get("created_at") or ""),
                         str(chat.get("updated_at") or ""),
                         int(chat.get("message_count") or 0),
@@ -766,6 +769,7 @@ class Store:
                 "channel": row["channel"],
                 "agent_id": row["agent_id"],
                 "status": row["status"],
+                "source": row["source"],
                 "created_at": row["created_at"],
                 "updated_at": row["updated_at"],
                 "message_count": row["message_count"],
@@ -907,6 +911,11 @@ class Store:
             self._conn.execute(
                 "ALTER TABLE device_chats ADD COLUMN "
                 "user_id TEXT NOT NULL DEFAULT ''",
+            )
+        if "source" not in chat_columns:
+            self._conn.execute(
+                "ALTER TABLE device_chats ADD COLUMN "
+                "source TEXT NOT NULL DEFAULT 'chat'",
             )
 
     def close(self) -> None:

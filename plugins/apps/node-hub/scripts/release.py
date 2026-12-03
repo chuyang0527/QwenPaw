@@ -89,7 +89,12 @@ def main() -> None:
             or (Path.home() / ".qwenpaw" / "node-hub" / "release"),
         ).expanduser()
         if local_dir.exists():
-            shutil.rmtree(local_dir)
+            for old in local_dir.glob("node-hub-*.zip"):
+                old.unlink(missing_ok=True)
+            (local_dir / "version.json").unlink(missing_ok=True)
+            target_dir = local_dir / "node-hub"
+            if target_dir.exists():
+                shutil.rmtree(target_dir)
         local_dir.mkdir(parents=True, exist_ok=True)
         shutil.copy2(zip_path, local_dir / zip_path.name)
         (local_dir / "version.json").write_text(

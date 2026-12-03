@@ -5270,8 +5270,9 @@
         toast("Node Hub 已是最新版本 v" + info.current);
         return;
       }
-      if (!info.zip) {
-        toast("发现 v" + info.latest + "，但没有下载地址");
+      const source = info.source || info.zip;
+      if (!source) {
+        toast("发现 v" + info.latest + "，但没有安装源");
         return;
       }
       const notes = info.notes ? "\n" + info.notes : "";
@@ -5279,10 +5280,10 @@
         "发现 Node Hub 新版本 v" + info.latest +
         "（当前 v" + info.current + "）" + notes + "\n\n现在更新？",
       )) return;
-      toast("正在下载并安装 v" + info.latest + "…");
+      toast("正在安装 v" + info.latest + "…");
       await apiDirect("/api/plugins/install", {
         method: "POST",
-        body: JSON.stringify({ source: info.zip, force: true }),
+        body: JSON.stringify({ source: source, force: true }),
       });
       toast("更新完成，页面即将刷新…");
       setTimeout(() => location.reload(), 5000);

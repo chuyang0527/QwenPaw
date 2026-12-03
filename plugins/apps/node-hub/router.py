@@ -23,6 +23,8 @@ from fastapi.responses import (
 )
 from pydantic import BaseModel, Field
 
+from qwenpaw.constant import WORKING_DIR
+
 from hub import (
     FRAME_TIMEOUT_SECONDS,
     LOCAL_NODE_ID,
@@ -73,6 +75,32 @@ def _current_version() -> str:
 def _version_key(value: str) -> tuple[int, ...]:
     parts = [int(part) for part in re.findall(r"\d+", str(value))[:4]]
     return tuple(parts) or (0,)
+
+
+def _release_root() -> Path:
+    override = os.environ.get("NODE_HUB_RELEASE_DIR", "").strip()
+    if override:
+        return Path(override).expanduser()
+    return Path(WORKING_DIR) / "node-hub" / "release"
+
+
+def _local_release() -> dict[str, Any] | None:
+    """Read a release published on this machine (NAS/Tailscale path)."""
+    root = _release_root()
+    manifest = root / "version.json"
+    source = root / "node-hub"
+    if not manifest.is_file() or not (source / "plugin.json").is_file():
+        return None
+    try:
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return {
+        "version": str(data.get("version") or ""),
+        "notes": str(data.get("notes") or ""),
+        "source": str(source),
+        "manifest": str(manifest),
+    }
 
 
 # ----------------------------------------------------------------------
@@ -213,8 +241,22 @@ async def _github_head_url(client: httpx.AsyncClient, url: str) -> str:
 
 @router.get("/update")
 async def check_update() -> dict[str, Any]:
-    """Compare the installed version with the online release manifest."""
+    """Compare the installed version with the local or online manifest."""
     current = _current_version()
+    local = _local_release()
+    if local and local["version"]:
+        newer = _version_key(local["version"]) > _version_key(current)
+        return {
+            "current": current,
+            "latest": local["version"],
+            "has_update": newer,
+            "zip": "",
+            "source": local["source"] if newer else "",
+            "notes": local["notes"],
+            "manifest_url": local["manifest"],
+            "local": True,
+        }
+
     manifest = None
     manifest_url = ""
     last_error: Exception | None = None
@@ -256,8 +298,10 @@ async def check_update() -> dict[str, Any]:
         "latest": latest,
         "has_update": bool(latest) and _version_key(latest) > _version_key(current),
         "zip": zip_url,
+        "source": "",
         "notes": str(manifest.get("notes") or ""),
         "manifest_url": manifest_url,
+        "local": False,
     }
 
 

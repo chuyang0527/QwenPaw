@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import shutil
 import subprocess
 import zipfile
 from pathlib import Path
@@ -49,6 +51,16 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--notes", default="", help="release notes for the UI")
     parser.add_argument("--no-push", action="store_true", help="only build")
+    parser.add_argument(
+        "--no-local",
+        action="store_true",
+        help="do not publish to the local NAS release directory",
+    )
+    parser.add_argument(
+        "--local-dir",
+        default="",
+        help="local release directory (default: ~/.qwenpaw/node-hub/release)",
+    )
     args = parser.parse_args()
 
     manifest = json.loads((PLUGIN_DIR / "plugin.json").read_text(encoding="utf-8"))
@@ -69,6 +81,25 @@ def main() -> None:
     )
     print(f"built {zip_path} ({zip_path.stat().st_size // 1024} KB)")
     print(f"wrote {MANIFEST}")
+
+    if not args.no_local:
+        local_dir = Path(
+            args.local_dir
+            or os.environ.get("NODE_HUB_RELEASE_DIR", "")
+            or (Path.home() / ".qwenpaw" / "node-hub" / "release"),
+        ).expanduser()
+        if local_dir.exists():
+            shutil.rmtree(local_dir)
+        local_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(zip_path, local_dir / zip_path.name)
+        (local_dir / "version.json").write_text(
+            MANIFEST.read_text(encoding="utf-8"),
+            encoding="utf-8",
+        )
+        with zipfile.ZipFile(zip_path) as archive:
+            archive.extractall(local_dir)
+        print(f"published locally at {local_dir}")
+        print(f"local install source: {local_dir / 'node-hub'}")
 
     if args.no_push:
         return

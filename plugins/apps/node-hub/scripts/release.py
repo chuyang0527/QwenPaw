@@ -39,6 +39,8 @@ def build_zip(version: str) -> Path:
             rel = path.relative_to(PLUGIN_DIR)
             if rel.parts[0] == "release":
                 continue
+            if rel.parts[0] == "scripts":
+                continue
             if "__pycache__" in rel.parts or path.suffix == ".pyc":
                 continue
             if path.name == "node.env.ps1":

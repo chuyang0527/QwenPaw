@@ -288,6 +288,8 @@ class NodeAgent:
         task_id = frame["task_id"]
         session_id = (frame.get("session_id") or "").strip() or f"node-hub-{task_id}"
         prompt = frame["prompt"]
+        agent_id = (frame.get("agent_id") or "").strip() or self.args.agent
+        approval_level = (frame.get("approval_level") or "").strip()
 
         await self._send(ws, {"type": "task_started", "task_id": task_id})
         logger.info("Running task %s in session %s", task_id, session_id)
@@ -303,7 +305,9 @@ class NodeAgent:
             "user_id": frame.get("user_id") or f"node-hub:{self.node_id}",
             "channel": frame.get("channel") or "console",
         }
-        headers = {"Content-Type": "application/json", "X-Agent-Id": self.args.agent}
+        if approval_level:
+            payload["request_context"] = {"approval_level": approval_level}
+        headers = {"Content-Type": "application/json", "X-Agent-Id": agent_id}
         if self.args.local_token:
             headers["Authorization"] = "Bearer " + self.args.local_token
 
@@ -325,7 +329,13 @@ class NodeAgent:
                         )
 
                     approval_watch = asyncio.create_task(
-                        self._watch_approvals(client, ws, task_id, session_id),
+                        self._watch_approvals(
+                            client,
+                            ws,
+                            task_id,
+                            session_id,
+                            agent_id,
+                        ),
                     )
                     try:
                         async for line in response.aiter_lines():
@@ -370,11 +380,12 @@ class NodeAgent:
         ws: Any,
         task_id: str,
         session_id: str,
+        agent_id: str = "",
     ) -> None:
         """Surface (or auto-resolve) tool approvals raised on this machine."""
         seen: set[str] = set()
         auto_decided: set[str] = set()
-        headers = {"X-Agent-Id": self.args.agent}
+        headers = {"X-Agent-Id": agent_id or self.args.agent}
         if self.args.local_token:
             headers["Authorization"] = "Bearer " + self.args.local_token
         while True:

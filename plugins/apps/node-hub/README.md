@@ -349,6 +349,57 @@ curl -X POST http://nas:8088/api/node-hub/tasks/<task_id>/cancel
 
 如果想立即刷新，重启节点连接（App 重开或重启 agent）即可。
 
+### 5. 产物上传到 WeKnora（复用已有的 MCP 连接）
+
+手机端「全部产物」里的 ↑ 按钮，默认行为是**自动生成一条任务**，直接出现在
+任务列表里：
+
+> 使用本机已启用的 MCP 服务「chuyang-weknora-mcp」里的 `add_document`，
+> 把工作区文件 `uploads/xxx.md` 上传到 WeKnora 知识库。
+
+也就是说，**不需要在 node-hub 里再配一遍令牌**。只要 NAS 上的 QwenPaw 已经
+启用了一个 WeKnora MCP 连接（工具箱 → MCP 服务），插件会自动发现它：
+
+- 读取 `~/.qwenpaw/config.json` 的 `mcp.clients`，找 `name` 或 `url` 里带
+  `weknora`、且 `enabled=true` 的客户端，把显示名（例如
+  `chuyang-weknora-mcp`）写进指令；检测不到时也可以手动填写服务名；
+- 指令直接派发给**产出这些产物的同一个节点、同一个会话**（也就是手机当前
+  聊天），用户消息和 Agent 回复会出现在当前对话里，不新建任务。
+
+「全选 → 上传到资料库」只发**一次请求、一条指令**，指令里列出所有文件，
+Agent 逐个上传后返回每个文件的结果。手机提示会显示「已发送上传指令
+（N 个文件）」。
+
+需要在 WeKnora 端点里做两件事：
+
+1. 勾选**写入**工具组（`add_document` / `update_document` /
+   `delete_document`，默认关闭）；
+2. 如果 QwenPaw 侧给 MCP 工具开了「调用需审批」，先在 NAS 上允许一次，
+   否则 Agent 会停在审批上。
+
+知识库默认是 `初阳的知识库`：不填时指令里会直接写
+`knowledge_base_id = 初阳的知识库`；要换库就在「资料库」里填对应的 ID 或名称。
+
+#### 可选模式
+
+「资料库」设置里保存的 `mode` 控制上传路径：
+
+| mode | 行为 |
+| --- | --- |
+| `auto`（默认） | 有直连配置 → 直连；否则生成上传任务（复用已有 MCP） |
+| `task` | 强制生成上传任务，由 Agent 调用已有 MCP（`agent` 是它的旧名） |
+| `mcp` | 直连 MCP 端点（需要地址 + 令牌 + 知识库） |
+| `local` | 只复制到本地工作区（旧行为） |
+
+直连模式仍然保留：填了 MCP 地址、令牌和知识库后，也可以在设置里点
+「测试连接」拉取工具列表，之后由 Hub 直接调 `add_document`，不经过模型，
+速度更快、结果更确定。配置保存在 `~/.qwenpaw/node-hub/weknora.json`
+（权限 0600），环境变量可覆盖：`WEKNORA_UPLOAD_MODE`、`WEKNORA_MCP_NAME`、
+`WEKNORA_KB_ID`、`WEKNORA_MCP_URL`、`WEKNORA_MCP_TOKEN`。
+
+限制：WeKnora 内置端点的 `add_document` 接收 Markdown 文本或 URL，
+**PDF / Word / 图片等二进制产物无法直接写入**；这类文件目前只会留在工作区。
+
 ## 五、安全边界
 
 1. **节点令牌**只存 SHA-256 摘要，明文只在创建/重置时显示一次。泄漏后在页面

@@ -30,6 +30,13 @@ from urllib.parse import quote
 import httpx
 
 from store import Store, default_db_path
+from weknora import (
+    WeKnoraError,
+    agent_prompt,
+    load_config as load_weknora_config,
+    resolve_mode,
+    upload_artifact as upload_to_weknora,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -159,6 +166,16 @@ def _assistant_text(data: dict[str, Any]) -> str:
     return "\n".join(lines).strip()
 
 
+def _reply_failed(reply: str) -> bool:
+    """Best-effort detection of an agent reply that reports a failure."""
+    text = (reply or "").strip()
+    if not text:
+        return True
+    lowered = text.lower()
+    markers = ("失败", "无法", "未找到", "没有找到", "不存在", "not found", "failed")
+    return any(marker in lowered for marker in markers)
+
+
 def _is_absolute_artifact_path(path: str) -> bool:
     normalized = path.replace("\\", "/")
     return normalized.startswith(("/", "~")) or bool(
@@ -259,6 +276,32 @@ class NodeHub:
             return matches[0]["node_id"]
         return None
 
+    def group_prompt(self, group_id: str, prompt: str) -> str | None:
+        """Wrap a user task with the group's lead-agent instructions."""
+        group = self.store.get_group(group_id)
+        if group is None:
+            return None
+        members = []
+        for node_id in group["node_ids"]:
+            node = self.store.get_node(node_id)
+            name = node["name"] if node else node_id
+            members.append(f"- {node_id}（{name}）")
+        listing = "\n".join(members) or "- （暂无成员）"
+        return (
+            f"【多端协作群组：{group['name']}】\n"
+            "你是这个群组的主 Agent，运行在云端，负责接收用户任务、拆解并协调成员执行。\n"
+            "可用成员节点（作为 dispatch_node_task 的 node 参数）：\n"
+            f"{listing}\n\n"
+            "规则：\n"
+            "1. 能自己完成的就直接完成，不必强行派发；\n"
+            "2. 需要成员执行时，用 dispatch_node_task 派给最合适的成员，"
+            "把路径、目标和约束写清楚；\n"
+            "3. 多个成员可以并行时，先分别派发，再汇总结果；\n"
+            "4. 最后用中文汇总：每个成员做了什么、成功还是失败、关键结果；\n"
+            "5. 只使用上面列出的成员节点。\n\n"
+            f"用户任务：\n{prompt}"
+        )
+
     def online_nodes(self) -> list[str]:
         return sorted({LOCAL_NODE_ID, *self._connections})
 
@@ -333,6 +376,9 @@ class NodeHub:
         *,
         user_id: str = "",
         channel: str = "",
+        agent_id: str = "",
+        approval_level: str = "",
+        group_id: str = "",
     ) -> dict[str, Any]:
         """Create a task and run it locally or push it to a remote node."""
         task_id = "t-" + uuid.uuid4().hex[:12]
@@ -343,15 +389,58 @@ class NodeHub:
             session_id=session_id,
             user_id=user_id,
             channel=channel,
+            agent_id=agent_id,
+            approval_level=approval_level,
+            group_id=group_id,
         )
         self._publish_task(task)
         if node_id == LOCAL_NODE_ID:
-            self._local_tasks[task_id] = asyncio.create_task(
-                self._run_local(task),
-            )
+            # One run per chat: a message sent while the chat is busy waits
+            # as a normal queued task instead of colliding with the runner.
+            if session_id and self._local_session_busy(session_id):
+                return task
+            self._start_local(task)
             return self.store.get_task(task_id) or task
         await self._deliver(task)
         return self.store.get_task(task_id) or task
+
+    def _local_session_busy(self, session_id: str) -> bool:
+        for task in self.store.list_active_tasks(LOCAL_NODE_ID):
+            if (
+                task["session_id"] == session_id
+                and task["status"] in ("sent", "running")
+            ):
+                return True
+        return False
+
+    def _start_local(self, task: dict[str, Any]) -> None:
+        task_id = task["task_id"]
+        # Mark running synchronously so a second dispatch in the same tick
+        # cannot start a parallel run for the same chat.
+        started = self.store.update_task(
+            task_id,
+            status="running",
+            started_at=time.time(),
+        )
+        if started is not None:
+            self._publish_task(started)
+        self._local_tasks[task_id] = asyncio.create_task(
+            self._run_local(started or task),
+        )
+
+    def _start_next_local(self, session_id: str) -> None:
+        """Start the oldest queued task for a chat after the current one ends."""
+        if not session_id:
+            return
+        for task in self.store.list_active_tasks(LOCAL_NODE_ID):
+            if task["session_id"] != session_id:
+                continue
+            if task["status"] != "queued":
+                continue
+            if self._local_session_busy(session_id):
+                return
+            self._start_local(task)
+            return
 
     async def _run_local(self, task: dict[str, Any]) -> None:
         """Execute one task against the QwenPaw instance hosting this hub."""
@@ -359,20 +448,30 @@ class NodeHub:
         session_id = (task.get("session_id") or "").strip() or (
             f"node-hub-{task_id}"
         )
-        agent = os.environ.get(LOCAL_AGENT_ENV, "default").strip() or "default"
+        prompt = task["prompt"]
+        if task.get("group_id"):
+            prompt = self.group_prompt(task["group_id"], prompt) or prompt
+        agent = (
+            (task.get("agent_id") or "").strip()
+            or os.environ.get(LOCAL_AGENT_ENV, "default").strip()
+            or "default"
+        )
+        approval_level = (task.get("approval_level") or "").strip()
         base = _local_base_url()
         headers = _local_headers(agent)
         payload = {
             "input": [
                 {
                     "role": "user",
-                    "content": [{"type": "text", "text": task["prompt"]}],
+                    "content": [{"type": "text", "text": prompt}],
                 },
             ],
             "session_id": session_id,
             "user_id": task.get("user_id") or f"node-hub:{LOCAL_NODE_ID}",
             "channel": task.get("channel") or "console",
         }
+        if approval_level:
+            payload["request_context"] = {"approval_level": approval_level}
 
         started = self.store.update_task(
             task_id,
@@ -460,6 +559,7 @@ class NodeHub:
                 await asyncio.gather(approval_watch, return_exceptions=True)
             await client.aclose()
             self._local_tasks.pop(task_id, None)
+            self._start_next_local(session_id)
 
     async def _watch_local_approvals(
         self,
@@ -1084,23 +1184,140 @@ class NodeHub:
         node_id: str,
         path: str,
         session_id: str = "",
+        user_id: str = "",
+        channel: str = "",
     ) -> dict[str, Any]:
-        """Copy one device artifact into the hub workspace library."""
-        chat_id = await self.resolve_device_chat_id(node_id, session_id)
-        artifact = await self.request_device_artifact(
+        """Upload one device artifact (single-file compatibility wrapper)."""
+        return await self.upload_device_artifacts_to_library(
             node_id,
-            path,
-            "download",
+            [path],
             session_id,
-            chat_id,
+            user_id=user_id,
+            channel=channel,
         )
+
+    async def upload_device_artifacts_to_library(
+        self,
+        node_id: str,
+        paths: list[str],
+        session_id: str = "",
+        *,
+        user_id: str = "",
+        channel: str = "",
+    ) -> dict[str, Any]:
+        """Upload artifacts to WeKnora through the owning node's agent or MCP.
+
+        Behaviour depends on ``weknora.resolve_mode``:
+
+        * ``task`` – dispatch the instruction to the **same node and chat**
+          that produced the artifacts, so the user message and the agent's
+          reply appear in the current conversation.  No token needed.
+        * ``mcp`` – call the configured MCP endpoint directly.
+        * ``local`` – keep the old copy-to-workspace behaviour.
+        """
+        if not paths:
+            raise RuntimeError("没有选择文件")
+
+        config = load_weknora_config()
+        mode = resolve_mode(config)
+
+        if mode in {"task", "agent"}:
+            files = [
+                {"name": _artifact_filename(path), "path": path}
+                for path in paths
+            ]
+            prompt = agent_prompt(
+                config,
+                [{"path": item["path"], "title": item["name"]} for item in files],
+            )
+            # Same node + same session as the current chat: the instruction is
+            # appended to that conversation and runs there.
+            task = await self.dispatch(
+                node_id,
+                prompt,
+                session_id=(
+                    session_id
+                    or f"node-hub-library-{uuid.uuid4().hex[:8]}"
+                ),
+                user_id=user_id,
+                channel=channel,
+            )
+            return {
+                "ok": True,
+                "target": "task",
+                "node_id": node_id,
+                "task_id": task["task_id"],
+                "files": files,
+                "prompt": prompt,
+            }
+
+        chat_id = await self.resolve_device_chat_id(node_id, session_id)
+        saved: list[dict[str, Any]] = []
+        for path in paths:
+            artifact = await self.request_device_artifact(
+                node_id,
+                path,
+                "download",
+                session_id,
+                chat_id,
+            )
+            filename = str(artifact.get("filename") or "artifact")
+            content_type = str(
+                artifact.get("content_type") or "application/octet-stream",
+            )
+            workspace_path = await self._save_artifact_to_workspace(
+                filename,
+                content_type,
+                artifact["data"],
+            )
+            saved.append(
+                {
+                    "name": filename,
+                    "path": workspace_path,
+                    "content_type": content_type,
+                    "data": artifact["data"],
+                },
+            )
+
+        public_files = [
+            {"name": item["name"], "path": item["path"]} for item in saved
+        ]
+
+        if mode == "mcp":
+            knowledge = []
+            for item in saved:
+                try:
+                    knowledge.append(
+                        await upload_to_weknora(
+                            config,
+                            item["name"],
+                            item["content_type"],
+                            item["data"],
+                        ),
+                    )
+                except WeKnoraError as exc:
+                    raise RuntimeError(
+                        f"上传到 WeKnora 失败（{item['name']}）：{exc}",
+                    ) from exc
+            return {
+                "ok": True,
+                "target": "mcp",
+                "files": public_files,
+                "knowledge": knowledge,
+            }
+
+        return {"ok": True, "target": "local", "files": public_files}
+
+    async def _save_artifact_to_workspace(
+        self,
+        filename: str,
+        content_type: str,
+        data: bytes,
+    ) -> str:
+        """Copy one artifact into the agent workspace and return its path."""
         agent = os.environ.get(LOCAL_AGENT_ENV, "default").strip() or "default"
         headers = _local_headers(agent)
         headers.pop("Content-Type", None)
-        filename = str(artifact.get("filename") or "artifact")
-        content_type = str(
-            artifact.get("content_type") or "application/octet-stream",
-        )
         try:
             async with httpx.AsyncClient(
                 timeout=ARTIFACT_TIMEOUT_SECONDS,
@@ -1115,24 +1332,81 @@ class NodeHub:
                     },
                     headers=headers,
                     files={
-                        "files": (
-                            filename,
-                            artifact["data"],
-                            content_type,
-                        ),
+                        "files": (filename, data, content_type),
                     },
                 )
         except Exception as exc:  # noqa: BLE001 - surfaced to the phone
             raise RuntimeError(
-                f"上传到资料库失败：{type(exc).__name__}",
+                f"写入工作区失败：{type(exc).__name__}",
             ) from exc
         if response.status_code not in (200, 201):
             detail = _json_or_text(response)
             raise RuntimeError(
-                f"上传到资料库失败（HTTP {response.status_code}）"
+                f"写入工作区失败（HTTP {response.status_code}）"
                 + (f"：{detail}" if detail else ""),
             )
-        return {"ok": True, "filename": filename}
+        body = response.json() if response.content else {}
+        files = body.get("files") if isinstance(body, dict) else None
+        if isinstance(files, list) and files:
+            return str(files[0].get("path") or filename)
+        return filename
+
+    async def _ask_local_agent(
+        self,
+        prompt: str,
+        session_id: str,
+        timeout: float = 300.0,
+    ) -> str:
+        """Run one instruction against the local agent and return its reply."""
+        agent = os.environ.get(LOCAL_AGENT_ENV, "default").strip() or "default"
+        payload = {
+            "input": [
+                {
+                    "role": "user",
+                    "content": [{"type": "text", "text": prompt}],
+                },
+            ],
+            "session_id": session_id,
+            "user_id": f"node-hub:{LOCAL_NODE_ID}",
+            "channel": "console",
+        }
+        final_text = ""
+        try:
+            timeout_config = httpx.Timeout(30.0, read=timeout)
+            async with httpx.AsyncClient(timeout=timeout_config) as client:
+                async with client.stream(
+                    "POST",
+                    _local_base_url() + "/api/console/chat",
+                    json=payload,
+                    headers=_local_headers(agent),
+                ) as response:
+                    if response.status_code != 200:
+                        body = (await response.aread()).decode(
+                            "utf-8",
+                            "replace",
+                        )
+                        raise RuntimeError(
+                            "调用本机 Agent 失败"
+                            f"（HTTP {response.status_code}）：{body[:300]}",
+                        )
+                    async for line in response.aiter_lines():
+                        if not line.startswith("data:"):
+                            continue
+                        chunk = line[5:].strip()
+                        if not chunk:
+                            continue
+                        try:
+                            data = json.loads(chunk)
+                        except ValueError:
+                            continue
+                        text = _assistant_text(data)
+                        if text:
+                            final_text = text
+        except httpx.HTTPError as exc:
+            raise RuntimeError(
+                f"调用本机 Agent 失败：{type(exc).__name__}",
+            ) from exc
+        return final_text
 
     async def _deliver(self, task: dict[str, Any]) -> None:
         if not self.is_online(task["node_id"]):
@@ -1147,10 +1421,17 @@ class NodeHub:
             {
                 "type": "task",
                 "task_id": task["task_id"],
-                "prompt": task["prompt"],
+                "prompt": (
+                    self.group_prompt(task["group_id"], task["prompt"])
+                    or task["prompt"]
+                )
+                if task.get("group_id")
+                else task["prompt"],
                 "session_id": task["session_id"],
                 "user_id": task.get("user_id") or "",
                 "channel": task.get("channel") or "",
+                "agent_id": task.get("agent_id") or "",
+                "approval_level": task.get("approval_level") or "",
                 "created_at": task["created_at"],
             },
         )

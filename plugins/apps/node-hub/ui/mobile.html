@@ -113,32 +113,38 @@
     scroll-behavior:smooth;
   }
   .hero{
-    padding:66px 2px 22px;
+    display:flex;flex-direction:column;align-items:center;text-align:center;
+    padding:54px 2px 22px;
+  }
+  .hero-logo{
+    width:92px;height:92px;border-radius:50%;
+    object-fit:cover;margin-bottom:24px;background:#f6a44a;
   }
   .hero h2{
-    margin:0 0 26px;
-    font-size:34px;
-    line-height:1.18;
-    letter-spacing:-.03em;
+    margin:0 0 10px;
+    font-size:30px;
+    line-height:1.25;
+    letter-spacing:-.02em;
     font-weight:800;
   }
-  .hero h2 span{font-weight:800}
-  .chips{display:flex;flex-direction:column;align-items:flex-start;gap:11px}
+  .hero-sub{margin:0 0 26px;color:var(--sub);font-size:14px;line-height:1.5}
+  .chips{display:flex;flex-direction:column;gap:10px;width:100%;max-width:560px}
   .chip{
-    display:inline-flex;align-items:center;gap:10px;
-    max-width:100%;
-    padding:12px 17px;
-    border-radius:999px;
+    display:flex;align-items:center;gap:11px;
+    width:100%;
+    padding:14px 16px;
+    border-radius:14px;
     background:var(--surface);
     border:1px solid var(--line);
     font-size:15px;
-    line-height:1.25;
+    line-height:1.3;
     text-align:left;
     box-shadow:0 1px 2px rgba(17,17,17,.02);
   }
-  .chip:active{background:#fafaf8}
-  .chip svg{flex:0 0 auto;color:#3f3f3b}
-  .chip .txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .chip:active{background:var(--soft)}
+  .chip-ic{flex:0 0 auto;color:var(--sub);display:flex}
+  .chip .txt{flex:1 1 auto;white-space:normal}
+  .chip-arrow{flex:0 0 auto;color:var(--sub);opacity:.75;display:flex}
 
   .msg{display:flex;margin:14px 0}
   .msg.user{justify-content:flex-end}
@@ -194,8 +200,10 @@
     display:flex;align-items:center;gap:8px;
     width:100%;padding:11px 13px;
     font-size:13px;font-weight:600;color:#3f3f3b;text-align:left;
+    cursor:pointer;list-style:none;
   }
-  .steps-head:active{background:#fafaf7}
+  .steps-head::-webkit-details-marker{display:none}
+  .steps-head:active{background:var(--soft)}
   .steps-head .ok{
     width:17px;height:17px;border-radius:50%;
     background:var(--green);color:#fff;
@@ -209,10 +217,9 @@
   }
   .steps-head .ok.fail{background:var(--danger)}
   .steps-head .title{flex:1 1 auto}
-  .steps-head .chev{color:#a0a09a;transition:transform .2s}
-  .steps.collapsed .steps-head .chev{transform:rotate(-90deg)}
+  .steps-head .chev{color:#a0a09a;transition:transform .2s;transform:rotate(-90deg)}
+  .steps[open] .steps-head .chev{transform:rotate(0)}
   .steps-body{border-top:1px solid var(--line);padding:5px 9px 7px}
-  .steps.collapsed .steps-body{display:none}
   .step{
     display:flex;gap:9px;align-items:flex-start;
     padding:7px 4px;
@@ -270,7 +277,7 @@
   /* ---------- approvals ---------- */
   .approval{
     margin:10px 0;border:1px solid #eadfc8;background:#fffaf0;
-    border-radius:16px;padding:13px 14px;
+    border-radius:16px;padding:13px 14px;color:#2f2a20;
   }
   .approval.done{background:#f7f7f4;border-color:var(--line)}
   .ap-head{display:flex;align-items:center;gap:8px;margin-bottom:5px}
@@ -278,7 +285,7 @@
     font-size:11px;font-weight:700;color:#9a6b12;
     background:#f6e7c8;border-radius:6px;padding:2px 7px;flex:0 0 auto;
   }
-  .ap-tool{font-size:15px;font-weight:700;flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ap-tool{font-size:15px;font-weight:700;color:#2b261c;flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .ap-reason{font-size:13px;color:#6b6355;line-height:1.45;margin:4px 0}
   .ap-params{
     font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
@@ -289,11 +296,34 @@
   .ap-actions{display:flex;gap:9px;justify-content:flex-end}
   .ap-btn{
     border-radius:999px;padding:9px 16px;font-size:14px;font-weight:600;
-    border:1px solid var(--line);background:#fff;
+    border:1px solid var(--line);background:#fff;color:#2f2a20;
   }
   .ap-btn.allow{background:#111;color:#fff;border-color:#111}
   .ap-btn:disabled{opacity:.45}
   .ap-status{display:flex;align-items:center;gap:6px;font-size:13px;color:#6b6355}
+
+  /* Dark theme: the approval card uses warm light colours by default. */
+  html[data-theme="dark"] .approval{
+    background:#2a2418;border-color:#4a3d22;color:var(--ink);
+  }
+  html[data-theme="dark"] .approval.done{
+    background:var(--surface);border-color:var(--line);
+  }
+  html[data-theme="dark"] .ap-badge{
+    background:#4a3a17;color:#f0c96a;
+  }
+  html[data-theme="dark"] .ap-tool{color:var(--ink)}
+  html[data-theme="dark"] .ap-reason{color:#c9bfa6}
+  html[data-theme="dark"] .ap-params{
+    background:#1e1b15;border-color:#4a3d22;color:#d8cfb8;
+  }
+  html[data-theme="dark"] .ap-btn{
+    background:#1e1b15;border-color:#4a3d22;color:var(--ink);
+  }
+  html[data-theme="dark"] .ap-btn.allow{
+    background:#f1f2ee;color:#111;border-color:#f1f2ee;
+  }
+  html[data-theme="dark"] .ap-status{color:#c9bfa6}
 
   /* ---------- artifacts ---------- */
   .artifacts{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 2px}
@@ -739,6 +769,20 @@
     padding:8px 16px 10px;
     background:linear-gradient(to top, var(--bg) 75%, rgba(244,244,241,0));
   }
+  .composer-tools{
+    display:flex;gap:8px;align-items:center;
+    padding:0 2px 7px;overflow-x:auto;
+    scrollbar-width:none;
+  }
+  .composer-tools::-webkit-scrollbar{display:none}
+  .composer-tools select{
+    flex:0 0 auto;max-width:46vw;
+    border:1px solid var(--line);border-radius:999px;
+    background:var(--surface);color:var(--sub);
+    font-family:inherit;font-size:12px;line-height:1;
+    padding:7px 10px;outline:none;
+  }
+  .composer-tools select:focus{border-color:var(--green);color:var(--ink)}
   .composer{
     display:flex;align-items:center;gap:8px;
     background:var(--surface);
@@ -764,11 +808,15 @@
   .composer textarea::placeholder{color:#9b9b95}
   .send-btn{
     width:38px;height:38px;border-radius:50%;
-    background:#111;color:#fff;
+    background:var(--green);color:#fff;
     display:none;align-items:center;justify-content:center;
     flex:0 0 auto;
   }
   .send-btn.show{display:flex}
+  .send-btn .ic-stop{display:none}
+  .send-btn.stop{display:flex;background:#f1f2ee;color:#111}
+  .send-btn.stop .ic-send{display:none}
+  .send-btn.stop .ic-stop{display:block}
   .send-btn:active{transform:scale(.94)}
 
   /* ---------- tab bar ---------- */
@@ -1020,6 +1068,62 @@
   }
   #authBanner.show{display:block}
   #authBanner a{color:#8a5a00;font-weight:700}
+  /* ---------- knowledge library (WeKnora MCP) ---------- */
+  .lib-form{display:flex;flex-direction:column;gap:12px;padding:2px 2px 8px}
+  .lib-field{display:flex;flex-direction:column;gap:5px;font-size:13px;color:var(--sub)}
+  .lib-field input{
+    width:100%;border:1px solid var(--line);border-radius:10px;
+    padding:10px 12px;font-size:14px;background:var(--surface);color:var(--ink);
+    font-family:inherit;
+  }
+  .lib-field select{
+    width:100%;border:1px solid var(--line);border-radius:10px;
+    padding:10px 12px;font-size:14px;background:var(--surface);color:var(--ink);
+    font-family:inherit;
+  }
+  .lib-field input:focus{outline:none;border-color:var(--green)}
+  .lib-check{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink)}
+  .lib-check input{width:16px;height:16px;accent-color:var(--green)}
+  .lib-actions{display:flex;gap:10px;margin-top:4px}
+  .lib-actions button{
+    flex:1;border:1px solid var(--line);border-radius:10px;padding:10px 12px;
+    background:var(--surface);color:var(--ink);font-size:14px;font-family:inherit;
+  }
+  .lib-actions button.primary{background:var(--green);border-color:var(--green);color:#fff}
+  .lib-actions button:disabled{opacity:.55}
+  .lib-hint{font-size:12px;color:var(--sub);line-height:1.5;word-break:break-all;min-height:18px}
+  .lib-hint.err{color:var(--danger)}
+  .lib-hint.ok{color:var(--green)}
+  /* ---------- collaboration groups ---------- */
+  .mini-add{
+    margin-left:auto;border:none;background:transparent;color:var(--sub);
+    font-size:18px;line-height:1;padding:0 4px;font-family:inherit;
+  }
+  .group-list{display:flex;flex-direction:column;gap:5px;padding:2px 0 10px}
+  .group-row{
+    display:flex;flex-direction:column;align-items:flex-start;gap:2px;
+    width:100%;text-align:left;padding:9px 10px;border-radius:10px;
+    background:transparent;border:1px solid transparent;font-family:inherit;
+  }
+  .group-row.active{background:var(--soft);border-color:var(--line)}
+  .group-row .g-name{font-size:13px;font-weight:600;color:var(--ink)}
+  .group-row .g-sub{
+    font-size:11px;color:var(--sub);max-width:100%;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  }
+  .group-members{display:flex;flex-direction:column;gap:4px}
+  .group-members .gm{
+    display:flex;align-items:center;gap:8px;font-size:13px;
+    color:var(--ink);padding:6px 2px;
+  }
+  .group-members .gm input{width:16px;height:16px;accent-color:var(--green)}
+  .group-members .gm em{
+    margin-left:auto;font-style:normal;font-size:11px;color:var(--sub);
+  }
+  .group-banner{
+    margin:8px 0 4px;padding:10px 12px;border-radius:12px;
+    background:var(--soft);font-size:12px;color:var(--sub);line-height:1.5;
+  }
 </style>
 </head>
 <body>
@@ -1055,6 +1159,19 @@
   </div>
 
   <div id="composerWrap">
+    <div class="composer-tools">
+      <select id="agentSelect" aria-label="选择 Agent">
+        <option value="">默认 Agent</option>
+      </select>
+      <select id="approvalSelect" aria-label="工具审批模式">
+        <option value="">默认审批</option>
+        <option value="AUTO">自动模式</option>
+        <option value="SMART">智能模式</option>
+        <option value="STRICT">严格模式</option>
+        <option value="JEV">决策模型模式</option>
+        <option value="OFF">关闭模式</option>
+      </select>
+    </div>
     <div class="composer" id="composer">
       <button class="icon-btn" id="btnVoice" aria-label="语音输入">
         <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
@@ -1064,7 +1181,8 @@
       </button>
       <textarea id="input" rows="1" placeholder="发消息或按住说话…" enterkeyhint="send"></textarea>
       <button class="send-btn" id="btnSend" aria-label="发送">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+        <svg class="ic-send" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l16-8-6 8 6 8-16-8Z"/></svg>
+        <svg class="ic-stop" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>
       </button>
       <button class="icon-btn" id="btnPlus" aria-label="更多">
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
@@ -1103,6 +1221,11 @@
     <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
     新建任务
   </button>
+  <div class="section-title">
+    协作群组
+    <button class="mini-add" id="btnNewGroup" aria-label="新建群组">＋</button>
+  </div>
+  <div class="group-list" id="groupList"></div>
   <div class="section-title">
     任务
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
@@ -1316,6 +1439,7 @@
   <div class="sheet-head">
     <h3 id="artifactSheetTitle">全部产物</h3>
     <div class="art-sheet-tools">
+      <button class="art-sheet-tool" id="artLibraryConfig">资料库</button>
       <button class="art-sheet-tool" id="artSelectAll">全选</button>
       <button class="art-sheet-tool" id="artSelectCancel" style="display:none">取消</button>
       <button class="close-btn" id="artSheetClose" aria-label="关闭">
@@ -1326,6 +1450,62 @@
   <div class="art-sheet-list" id="artifactSheetList"></div>
   <div class="art-batch-bar" id="artBatchBar">
     <button id="artBatchStart">批量操作</button>
+  </div>
+</div>
+
+<div class="sheet" id="librarySheet" role="dialog" aria-label="资料库设置">
+  <div class="grabber"></div>
+  <div class="sheet-head">
+    <h3>资料库 · WeKnora MCP</h3>
+    <button class="close-btn" id="libClose" aria-label="关闭">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </div>
+  <div class="lib-form">
+    <label class="lib-field"><span>MCP 地址</span>
+      <input id="libUrl" placeholder="https://weknora.example.com/mcp/&lt;endpoint_id&gt;" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+    <label class="lib-field"><span>访问令牌</span>
+      <input id="libToken" type="password" placeholder="留空表示不修改" autocomplete="new-password"></label>
+    <label class="lib-field"><span>知识库 ID 或名称</span>
+      <input id="libKb" placeholder="初阳的知识库" autocapitalize="off" spellcheck="false"></label>
+    <label class="lib-field"><span>工具名（留空自动识别）</span>
+      <input id="libTool" placeholder="add_document" autocapitalize="off" spellcheck="false"></label>
+    <label class="lib-field"><span>MCP 服务名（留空自动检测）</span>
+      <input id="libMcp" placeholder="chuyang-weknora-mcp" autocapitalize="off" spellcheck="false"></label>
+    <label class="lib-field"><span>上传方式</span>
+      <select id="libMode">
+        <option value="auto">自动（生成上传任务）</option>
+        <option value="task">生成上传任务（推荐）</option>
+        <option value="mcp">直连 MCP</option>
+        <option value="local">仅保存到本地</option>
+      </select></label>
+    <label class="lib-check"><input type="checkbox" id="libPublish" checked><span>上传后立即发布并索引</span></label>
+    <div class="lib-actions">
+      <button id="libTest">测试连接</button>
+      <button class="primary" id="libSave">保存</button>
+    </div>
+    <div class="lib-hint" id="libHint"></div>
+  </div>
+</div>
+
+<div class="sheet" id="groupSheet" role="dialog" aria-label="新建协作群组">
+  <div class="grabber"></div>
+  <div class="sheet-head">
+    <h3>新建协作群组</h3>
+    <button class="close-btn" id="groupClose" aria-label="关闭">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </div>
+  <div class="lib-form">
+    <label class="lib-field"><span>群组名称</span>
+      <input id="groupName" placeholder="例如：家里三台电脑" maxlength="80"></label>
+    <div class="lib-field"><span>成员节点（云端主 Agent 自动作为协调者）</span>
+      <div class="group-members" id="groupMembers"></div>
+    </div>
+    <div class="lib-actions">
+      <button class="primary" id="groupCreate">创建群组</button>
+    </div>
+    <div class="lib-hint" id="groupHint"></div>
   </div>
 </div>
 
@@ -1344,13 +1524,48 @@
     localStorage.setItem("qwenpaw_auth_token", params.get("token"));
   }
 
-  const HERO_TITLE = "QwenPaw，我帮你";
-  const SUGGESTIONS = [
-    { icon: "chat", text: "帮我整理今天的待办" },
+  const HERO_TITLE = "你好，我今天能帮你做什么？";
+  const HERO_SUBTITLE = "我是一个智能助手，可以帮助你解答问题。";
+  const SUGGESTION_POOL = [
+    { icon: "news", text: "看看今天有什么最新新闻，帮我总结 3 条" },
+    { icon: "news", text: "搜一下今天科技圈的重要新闻" },
+    { icon: "checklist", text: "帮我整理今天的待办" },
     { icon: "doc", text: "写一份本周项目周报" },
     { icon: "check", text: "检查 NAS 的磁盘占用" },
     { icon: "clock", text: "规划一次周末旅行" },
+    { icon: "fileText", text: "把最近的文档提炼成 5 条要点" },
+    { icon: "bulb", text: "帮我头脑风暴三个新点子" },
+    { icon: "book", text: "推荐三本适合最近读的书" },
+    { icon: "terminal", text: "看看这台机器最近的错误日志" },
+    { icon: "message", text: "把今天的工作整理成日报" },
+    { icon: "compass", text: "查一下明天天气和穿衣建议" },
   ];
+
+  function dailySuggestions() {
+    // Stable within one day, different tomorrow.  The news prompt is always
+    // present; the other three are shuffled from the rest of the pool.
+    const now = new Date();
+    const dayKey = now.getFullYear() + "-" +
+      (now.getMonth() + 1) + "-" + now.getDate();
+    let seed = 2166136261;
+    for (let i = 0; i < dayKey.length; i += 1) {
+      seed ^= dayKey.charCodeAt(i);
+      seed = Math.imul(seed, 16777619) >>> 0;
+    }
+    const rand = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    const news = SUGGESTION_POOL.filter((item) => item.icon === "news");
+    const rest = SUGGESTION_POOL.filter((item) => item.icon !== "news").slice();
+    for (let i = rest.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(rand() * (i + 1));
+      const tmp = rest[i];
+      rest[i] = rest[j];
+      rest[j] = tmp;
+    }
+    return [news[Math.floor(rand() * news.length)], ...rest.slice(0, 3)];
+  }
   const TAB_PAGES = {
     cron: {
       title: "定时任务",
@@ -1375,6 +1590,8 @@
   const state = {
     nodes: [],
     tasks: [],
+    groups: [],
+    group: null,
     target: "cloud",
     sessionId: null,
     sessionTitle: null,
@@ -1438,6 +1655,7 @@
     check: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>',
     chevronRight: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>',
     chat: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.5a7.5 7.5 0 0 1-10.9 6.7L5 19l.8-4.1A7.5 7.5 0 1 1 20 11.5Z"/><path d="M9 10h6M9 13.5h3.5"/></svg>',
+    news: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h13v14H6a2 2 0 0 1-2-2V5Z"/><path d="M17 8h3v9a2 2 0 0 1-2 2h-1V8Z"/><path d="M7 8h6M7 11.5h6M7 15h4"/></svg>',
     doc: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h7l4 4v14H7V3Z"/><path d="M14 3v4h4M10 12h5M10 16h5"/></svg>',
     checklist: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8 12l2.5 2.5L16 9"/></svg>',
     clock: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="7.5"/><path d="M12 9.5V13l2.5 1.5M9 3h6"/></svg>',
@@ -1740,6 +1958,30 @@
     return body;
   }
 
+  async function loadComposerOptions() {
+    const agentSelect = $("agentSelect");
+    const approvalSelect = $("approvalSelect");
+    approvalSelect.value = localStorage.getItem("nodehub_approval") || "";
+    approvalSelect.onchange = () =>
+      localStorage.setItem("nodehub_approval", approvalSelect.value);
+    try {
+      const data = await apiDirect("/api/agents");
+      const agents = Array.isArray(data) ? data : (data.agents || []);
+      const saved = localStorage.getItem("nodehub_agent") || "";
+      agentSelect.innerHTML = '<option value="">默认 Agent</option>' +
+        agents.map((agent) =>
+          '<option value="' + esc(agent.id) + '">' +
+          esc(agent.name || agent.id) + "</option>").join("");
+      if (saved && agents.some((agent) => agent.id === saved)) {
+        agentSelect.value = saved;
+      }
+    } catch (e) {
+      agentSelect.innerHTML = '<option value="">默认 Agent</option>';
+    }
+    agentSelect.onchange = () =>
+      localStorage.setItem("nodehub_agent", agentSelect.value);
+  }
+
   // ---------------------------------------------------------------- data
   function upsertTask(task) {
     if (!task || !task.task_id) return;
@@ -1784,6 +2026,15 @@
       .filter((t) => t.node_id === state.target &&
         (t.session_id || ("task-" + t.task_id)) === state.sessionId)
       .sort((a, b) => (a.created_at || 0) - (b.created_at || 0));
+  }
+  function activeRunningTask() {
+    const current = state.deviceChat;
+    const tasks = current
+      ? state.tasks.filter((t) =>
+          t.node_id === current.node &&
+          (t.session_id || "") === (current.session_id || ""))
+      : tasksForSession();
+    return tasks.find((t) => t.status === "running" || t.status === "sent") || null;
   }
   // ---------------------------------------------------------------- trace
   // The console stream emits AgentScope runtime events (reasoning / tool_call /
@@ -2495,12 +2746,14 @@
 
   async function load() {
     try {
-      const [nodeResult, taskResult] = await Promise.all([
+      const [nodeResult, taskResult, groupResult] = await Promise.all([
         api("/nodes"),
         api("/tasks?limit=200"),
+        api("/groups"),
       ]);
       state.nodes = (nodeResult.nodes || []).filter((n) => n.node_id !== "cloud");
       state.tasks = taskResult.tasks || [];
+      state.groups = groupResult.groups || [];
       renderAll();
     } catch (e) {
       toast(e.message || "加载失败");
@@ -2755,6 +3008,9 @@
       const source = {
         node: current.node,
         sessionId: current.chat_id || current.session_id || "",
+        sendSessionId: current.session_id || current.chat_id || "",
+        userId: current.user_id || "",
+        channel: current.channel || "",
       };
       const live = state.tasks
         .filter((task) => task.node_id === current.node &&
@@ -2773,6 +3029,9 @@
           taskId: task.task_id,
           node: task.node_id,
           sessionId: task.session_id || "",
+          sendSessionId: task.session_id || "",
+          userId: task.user_id || "",
+          channel: task.channel || "",
         };
         artifactsOf(trace, text).forEach((artifact) => add(source, artifact));
       });
@@ -2795,7 +3054,8 @@
   }
   function closeArtifactSheet() {
     $("artifactSheet").classList.remove("open");
-    if (!$("deviceSheet").classList.contains("open") &&
+    if (!$("librarySheet").classList.contains("open") &&
+      !$("deviceSheet").classList.contains("open") &&
       !$("plusSheet").classList.contains("open") &&
       !$("cronActionSheet").classList.contains("open") &&
       !$("cronCreateSheet").classList.contains("open") &&
@@ -2804,6 +3064,117 @@
     }
     state.artifactSelecting = false;
     state.artifactSelected.clear();
+  }
+  // ---------------------------------------------------------------- library
+  function setLibraryHint(text, kind) {
+    const hint = $("libHint");
+    hint.textContent = text || "";
+    hint.className = "lib-hint" + (kind ? " " + kind : "");
+  }
+  function openLibrarySheet() {
+    setLibraryHint("正在读取配置…");
+    $("libUrl").value = "";
+    $("libToken").value = "";
+    $("libKb").value = "";
+    $("libTool").value = "";
+    api("/library/config").then((cfg) => {
+      state.libraryConfig = cfg;
+      $("libUrl").value = cfg.url || "";
+      $("libKb").value = cfg.knowledge_base_id || "";
+      $("libTool").value = cfg.tool || "";
+      $("libMcp").value = cfg.mcp_name || "";
+      $("libMode").value = cfg.mode || "auto";
+      $("libPublish").checked = cfg.publish !== false;
+      $("libToken").placeholder = cfg.token_set
+        ? "已保存 " + (cfg.token_hint || "") + "，留空表示不修改"
+        : "粘贴 MCP 端点令牌";
+      if (cfg.resolved_mode === "task") {
+        const detected = cfg.mcp_name || cfg.detected_mcp;
+        setLibraryHint(
+          "当前：点上传会自动生成一条任务，由 Agent 调用 " +
+          (detected || "WeKnora MCP") + " 上传" +
+          (detected ? "。" : "（未检测到具体服务名，可在下面手动填写）。"),
+          detected ? "ok" : "",
+        );
+      } else if (cfg.resolved_mode === "mcp") {
+        setLibraryHint("当前：直连 MCP 端点上传。", "ok");
+      } else {
+        const names = (cfg.mcp_clients || [])
+          .map((client) => client.name)
+          .filter(Boolean);
+        setLibraryHint(
+          "当前：只保存到本地工作区。没有检测到 WeKnora MCP" +
+          (names.length ? "（已配置：" + names.join("、") + "）" : "") +
+          "。把上传方式改成「生成上传任务」即可让 Agent 处理。",
+          "",
+        );
+      }
+    }).catch((e) => setLibraryHint(e.message || "读取配置失败", "err"));
+    $("librarySheet").classList.add("open");
+    $("sheetScrim").classList.add("show");
+  }
+  function closeLibrarySheet() {
+    $("librarySheet").classList.remove("open");
+    if (!$("artifactSheet").classList.contains("open")) {
+      $("sheetScrim").classList.remove("show");
+    }
+  }
+  function libraryPayload() {
+    return {
+      url: $("libUrl").value.trim(),
+      token: $("libToken").value.trim() || null,
+      knowledge_base_id: $("libKb").value.trim(),
+      tool: $("libTool").value.trim(),
+      publish: $("libPublish").checked,
+      enabled: true,
+      mode: $("libMode").value || "auto",
+      mcp_name: $("libMcp").value.trim(),
+    };
+  }
+  async function saveLibraryConfig() {
+    try {
+      const cfg = await api("/library/config", {
+        method: "PUT",
+        body: JSON.stringify(libraryPayload()),
+      });
+      state.libraryConfig = cfg;
+      $("libToken").value = "";
+      if (cfg.resolved_mode === "task") {
+        setLibraryHint(
+          "已保存：点上传会生成任务，由 Agent 调用 " +
+          (cfg.mcp_name || "WeKnora MCP") + " 上传。",
+          "ok",
+        );
+      } else if (cfg.resolved_mode === "mcp") {
+        setLibraryHint("已保存：直连 MCP 端点上传。", "ok");
+      } else {
+        setLibraryHint("已保存：当前仍只保存到本地。", "");
+      }
+      toast("资料库配置已保存");
+    } catch (e) {
+      setLibraryHint(e.message || "保存失败", "err");
+    }
+  }
+  async function testLibrary() {
+    const button = $("libTest");
+    button.disabled = true;
+    setLibraryHint("正在保存并连接 MCP…");
+    try {
+      await api("/library/config", {
+        method: "PUT",
+        body: JSON.stringify(libraryPayload()),
+      });
+      const result = await api("/library/test", { method: "POST" });
+      const names = (result.tools || []).map((tool) => tool.name).filter(Boolean);
+      setLibraryHint(
+        "连接成功，可用工具：" + (names.join("、") || "（空）"),
+        "ok",
+      );
+    } catch (e) {
+      setLibraryHint(e.message || "连接失败", "err");
+    } finally {
+      button.disabled = false;
+    }
   }
   function renderArtifactSheet() {
     const list = $("artifactSheetList");
@@ -2902,30 +3273,80 @@
     if (!items.length || state.artifactBusy) return;
     state.artifactBusy = true;
     renderArtifactSheet();
-    let uploaded = 0;
-    let failure = "";
-    for (const item of items) {
-      try {
-        const source = item.source || {};
-        const node = source.node || (state.deviceChat ? state.deviceChat.node : state.target);
-        if (!node) throw new Error("缺少设备");
-        await api("/devices/" + encodeURIComponent(node) + "/library", {
-          method: "POST",
-          body: JSON.stringify({
-            node: node,
-            path: item.path,
-            session_id: source.sessionId || "",
-          }),
+    // Artifacts are usually from one chat, but group anyway so each request
+    // carries a single node/session pair.
+    const groups = new Map();
+    items.forEach((item) => {
+      const source = item.source || {};
+      const node = source.node || (state.deviceChat ? state.deviceChat.node : state.target);
+      if (!node) return;
+      const session = source.sendSessionId || source.sessionId || "";
+      const userId = source.userId || "";
+      const channel = source.channel || "";
+      const key = node + "\u0000" + session + "\u0000" + userId;
+      if (!groups.has(key)) {
+        groups.set(key, {
+          node: node,
+          session: session,
+          userId: userId,
+          channel: channel,
+          paths: [],
         });
-        uploaded += 1;
+      }
+      groups.get(key).paths.push(item.path);
+    });
+
+    let uploaded = 0;
+    let target = "";
+    let failure = "";
+    let lastReply = "";
+    for (const group of groups.values()) {
+      try {
+        const result = await api(
+          "/devices/" + encodeURIComponent(group.node) + "/library/batch",
+          {
+            method: "POST",
+            body: JSON.stringify({
+              node: group.node,
+              paths: group.paths,
+              session_id: group.session,
+              user_id: group.userId,
+              channel: group.channel,
+            }),
+          },
+        );
+        if (result && result.target) target = result.target;
+        if (result && result.reply) lastReply = result.reply;
+        if (result && result.ok === false) {
+          failure = result.error || result.reply || "上传失败";
+          break;
+        }
+        uploaded += (result && result.files ? result.files.length : group.paths.length);
       } catch (e) {
-        if (!failure) failure = item.name + "：" + (e.message || "上传失败");
+        failure = e.message || "上传失败";
+        break;
       }
     }
     state.artifactBusy = false;
     renderArtifactSheet();
-    if (uploaded) toast("已上传 " + uploaded + " 个文件到资料库");
-    if (failure) toast(failure);
+    if (uploaded) {
+      if (target === "task") {
+        closeArtifactSheet();
+        if (state.deviceChat) {
+          setTimeout(loadDeviceChatMessages, 800);
+        } else {
+          state.forceScroll = true;
+          renderMain();
+        }
+        await load();
+        toast("已发送上传指令（" + uploaded + " 个文件）");
+      } else if (target === "mcp") {
+        toast("已上传 " + uploaded + " 个文件到 WeKnora");
+      } else {
+        toast("已保存 " + uploaded + " 个文件到本地资料库");
+      }
+    }
+    if (failure) toast(String(failure).slice(0, 160));
   }
   async function downloadArtifactItems(items) {
     if (!items.length || state.artifactBusy) return;
@@ -2941,6 +3362,17 @@
 
   // ---------------------------------------------------------------- render
   function renderHeader() {
+    if (state.group) {
+      const members = state.group.members || [];
+      $("headerTitle").textContent = state.group.name;
+      $("headerTitle").title = state.group.name;
+      $("headerDeviceName").textContent = "协作群组 · " + members.length + " 个成员";
+      $("headerDeviceIcon").innerHTML = ICONS.grid;
+      $("headerDot").className = "dot";
+      $("drawerDeviceName").textContent = "协作群组";
+      $("drawerDeviceIcon").innerHTML = ICONS.grid;
+      return;
+    }
     const online = nodeOnline(state.target);
     const tasks = tasksForSession();
     const title = state.sessionTitle || (tasks.length ? tasks[0].prompt : "QwenPaw");
@@ -2951,6 +3383,103 @@
     $("headerDot").className = "dot" + (online ? "" : " off");
     $("drawerDeviceName").textContent = nodeName(state.target);
     $("drawerDeviceIcon").innerHTML = deviceIcon(state.target);
+  }
+
+  function renderGroups() {
+    const list = $("groupList");
+    if (!state.groups.length) {
+      list.innerHTML = '<div class="drawer-empty">还没有群组</div>';
+      return;
+    }
+    list.innerHTML = state.groups.map((group) => {
+      const names = (group.members || []).map((member) => member.name).join("、");
+      const active = state.group && state.group.group_id === group.group_id;
+      return '<button class="group-row' + (active ? " active" : "") +
+        '" data-group="' + esc(group.group_id) + '">' +
+        '<span class="g-name">' + esc(group.name) + "</span>" +
+        '<span class="g-sub">' + esc(names || "暂无成员") + "</span></button>";
+    }).join("");
+    list.querySelectorAll("[data-group]").forEach((button) => {
+      button.onclick = () => {
+        const group = state.groups.find(
+          (item) => item.group_id === button.getAttribute("data-group"),
+        );
+        if (group) openGroup(group);
+      };
+    });
+  }
+
+  function openGroup(group) {
+    state.group = group;
+    state.deviceChat = null;
+    state.target = "cloud";
+    state.sessionId = group.session_id;
+    state.sessionTitle = group.name;
+    state.tab = "chat";
+    state.forceScroll = true;
+    document.querySelectorAll(".tab").forEach((tab) =>
+      tab.classList.toggle("active", tab.getAttribute("data-tab") === "chat"));
+    closeDrawer();
+    renderAll();
+  }
+
+  function setGroupHint(text, kind) {
+    const hint = $("groupHint");
+    hint.textContent = text || "";
+    hint.className = "lib-hint" + (kind ? " " + kind : "");
+  }
+
+  function openGroupSheet() {
+    const nodes = state.nodes.filter((node) => node.node_id !== "cloud");
+    if (!nodes.length) {
+      toast("请先在节点列表添加节点");
+      return;
+    }
+    $("groupMembers").innerHTML = nodes.map((node) =>
+      '<label class="gm"><input type="checkbox" value="' + esc(node.node_id) + '">' +
+      "<span>" + esc(node.name) + "</span><em>" +
+      (node.online ? "在线" : "离线") + "</em></label>").join("");
+    $("groupName").value = "";
+    setGroupHint("");
+    $("groupSheet").classList.add("open");
+    $("sheetScrim").classList.add("show");
+  }
+
+  function closeGroupSheet() {
+    $("groupSheet").classList.remove("open");
+    if (!$("librarySheet").classList.contains("open") &&
+      !$("artifactSheet").classList.contains("open") &&
+      !$("deviceSheet").classList.contains("open")) {
+      $("sheetScrim").classList.remove("show");
+    }
+  }
+
+  async function createGroupNow() {
+    const name = $("groupName").value.trim();
+    const ids = Array.from(
+      $("groupMembers").querySelectorAll("input:checked"),
+    ).map((input) => input.value);
+    if (!name) {
+      setGroupHint("请填写群组名称", "err");
+      return;
+    }
+    if (!ids.length) {
+      setGroupHint("请选择至少一个成员节点", "err");
+      return;
+    }
+    try {
+      const data = await api("/groups", {
+        method: "POST",
+        body: JSON.stringify({ name: name, node_ids: ids }),
+      });
+      state.groups.push(data.group);
+      renderGroups();
+      closeGroupSheet();
+      openGroup(data.group);
+      toast("群组已创建");
+    } catch (e) {
+      setGroupHint(e.message || "创建失败", "err");
+    }
   }
 
   function renderSessions() {
@@ -3578,13 +4107,22 @@
         : "已完成 " + steps.length + " 个步骤");
     const okClass = running ? "running" : (task.status === "failed" ? "fail" : "");
     const okInner = running ? "" : (task.status === "failed" ? "!" : ICONS.check);
-    return '<div class="steps' + (open ? "" : " collapsed") + '">' +
-      '<button class="steps-head" data-steps-toggle="' + esc(task.task_id) +
-      '" data-open="' + (open ? "1" : "0") + '">' +
+    return '<details class="steps" data-steps="' + esc(task.task_id) + '"' +
+      (open ? " open" : "") + ">" +
+      '<summary class="steps-head">' +
       '<span class="ok ' + okClass + '">' + okInner + "</span>" +
       '<span class="title">' + esc(title) + "</span>" +
-      '<span class="chev">' + ICONS.chevronDown + "</span></button>" +
-      '<div class="steps-body">' + steps.map(stepHtml).join("") + "</div></div>";
+      '<span class="chev">' + ICONS.chevronDown + "</span></summary>" +
+      '<div class="steps-body">' + steps.map(stepHtml).join("") +
+      "</div></details>";
+  }
+
+  function wireStepToggles(container) {
+    container.querySelectorAll("details[data-steps]").forEach((element) => {
+      element.addEventListener("toggle", () => {
+        state.stepsOpen[element.getAttribute("data-steps")] = element.open;
+      });
+    });
   }
 
   function clearDeviceChat() {
@@ -3628,6 +4166,7 @@
     if (!node || !chat) return;
     const chatId = chat.chat_id || chat.id;
     if (!chatId) return;
+    state.group = null;
     state.deviceChat = {
       node: node,
       chat_id: chatId,
@@ -3718,13 +4257,7 @@
     });
     view.innerHTML = html;
     wireHistoryArtifacts(view, current.node, current.session_id);
-    view.querySelectorAll("[data-steps-toggle]").forEach((button) => {
-      button.onclick = () => {
-        const id = button.getAttribute("data-steps-toggle");
-        state.stepsOpen[id] = button.getAttribute("data-open") !== "1";
-        renderMain();
-      };
-    });
+    wireStepToggles(view);
     view.querySelectorAll("[data-ap-allow]").forEach((button) => {
       button.onclick = () => decideApproval(
         button.getAttribute("data-ap-allow"),
@@ -3772,13 +4305,28 @@
       return;
     }
     const tasks = tasksForSession();
+    const banner = state.group
+      ? '<div class="group-banner"><strong>' + esc(state.group.name) + "</strong> · " +
+        esc((state.group.members || []).map((member) => member.name).join("、")) +
+        "<br>云端主 Agent 会拆解任务并协调成员执行。</div>"
+      : "";
     if (!tasks.length) {
-      const chips = SUGGESTIONS.map((item) =>
+      if (state.group) {
+        view.innerHTML = banner +
+          '<div class="hero"><h2>把任务发到群里</h2>' +
+          '<p class="hero-sub">例如：让书房电脑统计报表，客厅主机整理图片。</p></div>';
+        return;
+      }
+      const chips = dailySuggestions().map((item) =>
         '<button class="chip" data-prompt="' + esc(item.text) + '">' +
-        '<span class="ico">' + (ICONS[item.icon] || ICONS.chat) + "</span>" +
-        '<span class="txt">' + esc(item.text) + "</span></button>").join("");
+        '<span class="chip-ic">' + (ICONS[item.icon] || ICONS.chat) + "</span>" +
+        '<span class="txt">' + esc(item.text) + "</span>" +
+        '<span class="chip-arrow">' + ICONS.external + "</span></button>").join("");
       view.innerHTML =
-        '<div class="hero"><h2>' + esc(HERO_TITLE) + "</h2>" +
+        '<div class="hero">' +
+        '<img class="hero-logo" src="/qwenpaw.png" alt="">' +
+        "<h2>" + esc(HERO_TITLE) + "</h2>" +
+        '<p class="hero-sub">' + esc(HERO_SUBTITLE) + "</p>" +
         '<div class="chips">' + chips + "</div></div>";
       view.querySelectorAll(".chip").forEach((chip) => {
         chip.onclick = () => {
@@ -3791,7 +4339,7 @@
     }
     const nearBottom =
       scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 140;
-    let html = "";
+    let html = banner;
     tasks.forEach((task, index) => {
       html += '<div class="msg user"><div class="bubble">' + esc(task.prompt) + "</div></div>";
       const trace = state.trace[task.task_id];
@@ -3808,13 +4356,7 @@
       html += renderArtifacts(task);
     });
     view.innerHTML = html;
-    view.querySelectorAll("[data-steps-toggle]").forEach((button) => {
-      button.onclick = () => {
-        const id = button.getAttribute("data-steps-toggle");
-        state.stepsOpen[id] = button.getAttribute("data-open") !== "1";
-        renderMain();
-      };
-    });
+    wireStepToggles(view);
     view.querySelectorAll("[data-art-preview]").forEach((button) => {
       button.onclick = () => openArtifact(
         { taskId: button.getAttribute("data-art-preview") },
@@ -4687,6 +5229,7 @@
       '<div class="menu-card">' +
       menuRow("book", "教程", "QwenPaw 使用文档", 'data-external="' + DOCS_HOME + '"') +
       menuRow("fileText", "更新日志", "GitHub Releases", 'data-external="' + GITHUB_RELEASES + '"') +
+      menuRow("download", "插件更新", "检查在线新版本", 'data-plugin-update="1"') +
       menuRow("help", "常见问题", "FAQ", 'data-external="' + DOCS_FAQ + '"') +
       menuRow("play", "功能演示", "看看能做什么", 'data-external="' + DOCS_HOME + '"') +
       menuRow("github", "GitHub", "agentscope-ai/QwenPaw", 'data-external="' + GITHUB_HOME + '"') +
@@ -4714,7 +5257,38 @@
         "QwenPaw " + (version ? "v" + version : "本地部署"),
       );
     }
+    const updateRow = view.querySelector("[data-plugin-update]");
+    if (updateRow) updateRow.onclick = checkPluginUpdate;
     loadMeInfo();
+  }
+
+  async function checkPluginUpdate() {
+    toast("正在检查更新…");
+    try {
+      const info = await api("/update");
+      if (!info.has_update) {
+        toast("Node Hub 已是最新版本 v" + info.current);
+        return;
+      }
+      if (!info.zip) {
+        toast("发现 v" + info.latest + "，但没有下载地址");
+        return;
+      }
+      const notes = info.notes ? "\n" + info.notes : "";
+      if (!confirm(
+        "发现 Node Hub 新版本 v" + info.latest +
+        "（当前 v" + info.current + "）" + notes + "\n\n现在更新？",
+      )) return;
+      toast("正在下载并安装 v" + info.latest + "…");
+      await apiDirect("/api/plugins/install", {
+        method: "POST",
+        body: JSON.stringify({ source: info.zip, force: true }),
+      });
+      toast("更新完成，页面即将刷新…");
+      setTimeout(() => location.reload(), 5000);
+    } catch (e) {
+      toast(e.message || "更新失败");
+    }
   }
   async function loadMeInfo() {
     if (!state.meInfo.version) {
@@ -4762,11 +5336,13 @@
       renderPlaceholder(state.tab);
     }
     renderSessions();
+    updateSendVisibility();
   }
 
   function renderAll() {
     renderHeader();
     renderDeviceList();
+    renderGroups();
     renderSessions();
     renderMain();
     if (state.tab === "chat") {
@@ -4831,6 +5407,7 @@
   function newSession() {
     closeChatMenu();
     clearDeviceChat();
+    state.group = null;
     state.sessionId = "m-" + (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()));
     state.sessionTitle = null;
     state.tab = "chat";
@@ -4842,7 +5419,23 @@
   }
 
   function updateSendVisibility() {
-    $("btnSend").classList.toggle("show", !!input.value.trim());
+    const running = activeRunningTask();
+    const button = $("btnSend");
+    button.classList.toggle("stop", !!running);
+    button.classList.toggle("show", !!input.value.trim() || !!running);
+    button.setAttribute("aria-label", running ? "停止" : "发送");
+  }
+
+  async function cancelTask(taskId) {
+    try {
+      await api("/tasks/" + encodeURIComponent(taskId) + "/cancel", {
+        method: "POST",
+      });
+      toast("已停止");
+      updateSendVisibility();
+    } catch (e) {
+      toast(e.message || "停止失败");
+    }
   }
 
   async function send() {
@@ -4856,10 +5449,16 @@
     updateSendVisibility();
     try {
       const device = state.deviceChat;
+      const group = state.group;
       const payload = {
-        node: state.target,
+        node: group ? "cloud" : state.target,
         prompt: text,
-        session_id: device ? device.session_id : state.sessionId,
+        session_id: group
+          ? group.session_id
+          : (device ? device.session_id : state.sessionId),
+        agent_id: $("agentSelect") ? $("agentSelect").value : "",
+        approval_level: $("approvalSelect") ? $("approvalSelect").value : "",
+        group_id: group ? group.group_id : "",
       };
       if (device) {
         payload.user_id = device.user_id || "";
@@ -4928,6 +5527,10 @@
   $("cm-pin").onclick = toggleCurrentPin;
   $("cm-delete").onclick = deleteCurrentConversation;
   $("artSheetClose").onclick = closeArtifactSheet;
+  $("artLibraryConfig").onclick = openLibrarySheet;
+  $("libClose").onclick = closeLibrarySheet;
+  $("libSave").onclick = saveLibraryConfig;
+  $("libTest").onclick = testLibrary;
   $("artSelectCancel").onclick = () => setArtifactSelecting(false);
   $("artSelectAll").onclick = () => {
     const items = state.artifactSheetItems;
@@ -4942,7 +5545,10 @@
   $("btnDevice").onclick = () => openSheet("device");
   $("drawerDevice").onclick = () => openSheet("device");
   $("btnCloseSheet").onclick = closeSheet;
-  $("sheetScrim").onclick = () => { closeSheet(); closeArtifactSheet(); };
+  $("sheetScrim").onclick = () => { closeSheet(); closeArtifactSheet(); closeLibrarySheet(); closeGroupSheet(); };
+  $("btnNewGroup").onclick = openGroupSheet;
+  $("groupClose").onclick = closeGroupSheet;
+  $("groupCreate").onclick = createGroupNow;
   $("btnNewTask").onclick = newSession;
   $("btnPlus").onclick = () => openSheet("plus");
   $("btnClosePlus").onclick = closeSheet;
@@ -4966,7 +5572,11 @@
     state.cronPeriod = $("cf-period").value;
     updateCronFormVisibility();
   };
-  $("btnSend").onclick = send;
+  $("btnSend").onclick = () => {
+    const running = activeRunningTask();
+    if (running) cancelTask(running.task_id);
+    else send();
+  };
   $("btnVoice").onclick = startVoice;
   $("viewer-close").onclick = closeViewer;
   $("historyBack").onclick = closeHistory;
@@ -5027,6 +5637,12 @@
     input.style.height = "auto";
     input.style.height = Math.min(input.scrollHeight, 132) + "px";
   });
+  input.addEventListener("focus", () => {
+    input.placeholder = "发消息…";
+  });
+  input.addEventListener("blur", () => {
+    if (!input.value.trim()) input.placeholder = "发消息或按住说话…";
+  });
   input.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
@@ -5058,6 +5674,7 @@
   }
   renderAll();
   load();
+  loadComposerOptions();
   connect();
   restoreArtifactFromHash();
   setInterval(() => {

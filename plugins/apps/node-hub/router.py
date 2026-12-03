@@ -5,12 +5,15 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import time
+import uuid
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urljoin
 
+import httpx
 from fastapi import APIRouter, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import (
     HTMLResponse,
@@ -28,12 +31,42 @@ from hub import (
     new_token,
 )
 from embedded_node import NodeConfig, get_embedded, public_config
+from weknora import (
+    WeKnoraConfig,
+    WeKnoraError,
+    load_config as load_library_config,
+    public_config as library_public_config,
+    probe as probe_library,
+    save_config as save_library_config,
+)
 
 router = APIRouter()
 
 _UI_FILE = Path(__file__).resolve().parent / "ui" / "index.html"
 _MOBILE_UI_FILE = Path(__file__).resolve().parent / "ui" / "mobile.html"
 _NODE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+_UPDATE_MANIFEST_URL = (
+    os.environ.get("NODE_HUB_UPDATE_URL", "").strip()
+    or "https://raw.githubusercontent.com/chuyang0527/QwenPaw/main/"
+    "plugins/apps/node-hub/release/version.json"
+)
+
+
+def _current_version() -> str:
+    try:
+        manifest = json.loads(
+            (Path(__file__).resolve().parent / "plugin.json").read_text(
+                encoding="utf-8",
+            ),
+        )
+        return str(manifest.get("version") or "0.0.0")
+    except (OSError, ValueError):
+        return "0.0.0"
+
+
+def _version_key(value: str) -> tuple[int, ...]:
+    parts = [int(part) for part in re.findall(r"\d+", str(value))[:4]]
+    return tuple(parts) or (0,)
 
 
 # ----------------------------------------------------------------------
@@ -50,6 +83,14 @@ class TaskCreateRequest(BaseModel):
     session_id: str = Field(default="", max_length=200)
     user_id: str = Field(default="", max_length=200)
     channel: str = Field(default="", max_length=64)
+    agent_id: str = Field(default="", max_length=100)
+    approval_level: str = Field(default="", max_length=32)
+    group_id: str = Field(default="", max_length=64)
+
+
+class GroupCreateRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=80)
+    node_ids: list[str] = Field(default_factory=list, max_length=50)
 
 
 class ApprovalDecisionRequest(BaseModel):
@@ -81,6 +122,30 @@ class LibraryUploadRequest(BaseModel):
     node: str = Field(..., min_length=1, max_length=64)
     path: str = Field(..., min_length=1, max_length=1024)
     session_id: str = Field(default="", max_length=200)
+    user_id: str = Field(default="", max_length=200)
+    channel: str = Field(default="", max_length=64)
+
+
+class LibraryBatchUploadRequest(BaseModel):
+    node: str = Field(..., min_length=1, max_length=64)
+    paths: list[str] = Field(..., min_length=1, max_length=200)
+    session_id: str = Field(default="", max_length=200)
+    user_id: str = Field(default="", max_length=200)
+    channel: str = Field(default="", max_length=64)
+
+
+class LibraryConfigRequest(BaseModel):
+    """WeKnora MCP endpoint used by the "upload to library" button."""
+
+    url: str = Field(default="", max_length=1000)
+    token: str | None = Field(default=None, max_length=1000)
+    clear_token: bool = False
+    knowledge_base_id: str = Field(default="", max_length=300)
+    tool: str = Field(default="", max_length=100)
+    publish: bool = True
+    enabled: bool = True
+    mode: str = Field(default="auto", max_length=20)
+    mcp_name: str = Field(default="", max_length=200)
 
 
 class ChatActionRequest(BaseModel):
@@ -113,6 +178,44 @@ async def mobile_ui() -> HTMLResponse:
         html,
         headers={"Cache-Control": "no-store"},
     )
+
+
+# ----------------------------------------------------------------------
+# Online update
+# ----------------------------------------------------------------------
+@router.get("/update")
+async def check_update() -> dict[str, Any]:
+    """Compare the installed version with the online release manifest."""
+    current = _current_version()
+    try:
+        async with httpx.AsyncClient(
+            timeout=15,
+            follow_redirects=True,
+        ) as client:
+            response = await client.get(
+                _UPDATE_MANIFEST_URL,
+                headers={"Cache-Control": "no-cache"},
+            )
+            response.raise_for_status()
+            manifest = response.json()
+    except Exception as exc:  # noqa: BLE001 - surfaced to the UI
+        raise HTTPException(
+            502,
+            f"检查更新失败：{type(exc).__name__}",
+        ) from exc
+
+    latest = str(manifest.get("version") or "")
+    zip_url = str(manifest.get("zip") or "")
+    if zip_url:
+        zip_url = urljoin(_UPDATE_MANIFEST_URL, zip_url)
+    return {
+        "current": current,
+        "latest": latest,
+        "has_update": bool(latest) and _version_key(latest) > _version_key(current),
+        "zip": zip_url,
+        "notes": str(manifest.get("notes") or ""),
+        "manifest_url": _UPDATE_MANIFEST_URL,
+    }
 
 
 # ----------------------------------------------------------------------
@@ -209,6 +312,58 @@ async def delete_node(node_id: str) -> dict[str, Any]:
 
 
 # ----------------------------------------------------------------------
+# Collaboration groups
+# ----------------------------------------------------------------------
+def _group_view(hub: Any, group: dict[str, Any]) -> dict[str, Any]:
+    return {
+        **group,
+        "members": [
+            hub.node_view(node_id) for node_id in group["node_ids"]
+        ],
+    }
+
+
+@router.get("/groups")
+async def list_groups() -> dict[str, Any]:
+    hub = get_hub()
+    return {
+        "groups": [
+            _group_view(hub, group) for group in hub.store.list_groups()
+        ],
+    }
+
+
+@router.post("/groups")
+async def create_group(body: GroupCreateRequest) -> dict[str, Any]:
+    hub = get_hub()
+    node_ids = [
+        node_id
+        for node_id in dict.fromkeys(body.node_ids)
+        if node_id and node_id != LOCAL_NODE_ID
+    ]
+    if not node_ids:
+        raise HTTPException(400, "请至少选择一个成员节点")
+    for node_id in node_ids:
+        if hub.store.get_node(node_id) is None:
+            raise HTTPException(404, f"节点不存在：{node_id}")
+    group = hub.store.create_group(
+        group_id="g-" + uuid.uuid4().hex[:10],
+        name=body.name.strip(),
+        session_id="group-" + uuid.uuid4().hex[:12],
+        node_ids=node_ids,
+    )
+    return {"group": _group_view(hub, group)}
+
+
+@router.delete("/groups/{group_id}")
+async def delete_group(group_id: str) -> dict[str, Any]:
+    hub = get_hub()
+    if not hub.store.delete_group(group_id):
+        raise HTTPException(404, "群组不存在")
+    return {"deleted": group_id}
+
+
+# ----------------------------------------------------------------------
 # Tasks
 # ----------------------------------------------------------------------
 @router.get("/tasks")
@@ -220,15 +375,24 @@ async def list_tasks(limit: int = Query(50, ge=1, le=500)) -> dict[str, Any]:
 @router.post("/tasks")
 async def create_task(body: TaskCreateRequest) -> dict[str, Any]:
     hub = get_hub()
-    node_id = hub.resolve_node(body.node)
-    if node_id is None:
-        raise HTTPException(404, f"节点不存在：{body.node}")
+    if body.group_id:
+        if hub.store.get_group(body.group_id) is None:
+            raise HTTPException(404, "群组不存在")
+        # A group task is always handled by the cloud lead agent.
+        node_id = LOCAL_NODE_ID
+    else:
+        node_id = hub.resolve_node(body.node)
+        if node_id is None:
+            raise HTTPException(404, f"节点不存在：{body.node}")
     task = await hub.dispatch(
         node_id,
         body.prompt,
         body.session_id.strip(),
         user_id=body.user_id.strip(),
         channel=body.channel.strip(),
+        agent_id=body.agent_id.strip(),
+        approval_level=body.approval_level.strip().upper(),
+        group_id=body.group_id.strip(),
     )
     return {"task": task}
 
@@ -358,19 +522,89 @@ async def upload_device_library(
     node_id: str,
     body: LibraryUploadRequest,
 ) -> dict[str, Any]:
-    """Copy one artifact from a device into the hub workspace library."""
+    """Upload one artifact to WeKnora (agent call or direct MCP)."""
     hub = get_hub()
     if node_id != LOCAL_NODE_ID and hub.store.get_node(node_id) is None:
         raise HTTPException(404, "节点不存在")
     try:
-        return await hub.upload_device_artifact_to_library(
+        return await hub.upload_device_artifacts_to_library(
             node_id,
-            body.path,
+            [body.path],
             body.session_id,
+            user_id=body.user_id,
+            channel=body.channel,
         )
     except RuntimeError as exc:
         status = 404 if "不存在" in str(exc) else 409
         raise HTTPException(status, str(exc)) from exc
+
+
+@router.post("/devices/{node_id}/library/batch")
+async def upload_device_library_batch(
+    node_id: str,
+    body: LibraryBatchUploadRequest,
+) -> dict[str, Any]:
+    """Upload several artifacts in one agent turn."""
+    hub = get_hub()
+    if node_id != LOCAL_NODE_ID and hub.store.get_node(node_id) is None:
+        raise HTTPException(404, "节点不存在")
+    try:
+        return await hub.upload_device_artifacts_to_library(
+            node_id,
+            body.paths,
+            body.session_id,
+            user_id=body.user_id,
+            channel=body.channel,
+        )
+    except RuntimeError as exc:
+        status = 404 if "不存在" in str(exc) else 409
+        raise HTTPException(status, str(exc)) from exc
+
+
+# ----------------------------------------------------------------------
+# Knowledge library (WeKnora MCP)
+# ----------------------------------------------------------------------
+@router.get("/library/config")
+async def get_library_config() -> dict[str, Any]:
+    """Return the saved WeKnora MCP configuration (token masked)."""
+    return library_public_config(load_library_config())
+
+
+@router.put("/library/config")
+async def put_library_config(body: LibraryConfigRequest) -> dict[str, Any]:
+    """Save the WeKnora MCP endpoint used by the upload button."""
+    current = load_library_config()
+    token = current.token
+    if body.clear_token:
+        token = ""
+    elif body.token is not None and body.token.strip():
+        token = body.token.strip()
+
+    config = WeKnoraConfig(
+        url=body.url.strip(),
+        token=token,
+        knowledge_base_id=body.knowledge_base_id.strip(),
+        tool=body.tool.strip(),
+        publish=body.publish,
+        enabled=body.enabled,
+        mode=(body.mode or "auto").strip().lower(),
+        mcp_name=body.mcp_name.strip(),
+    )
+    save_library_config(config)
+    return library_public_config(config)
+
+
+@router.post("/library/test")
+async def test_library() -> dict[str, Any]:
+    """Initialize the configured endpoint and list its tools."""
+    config = load_library_config()
+    if not config.url:
+        raise HTTPException(400, "请先填写 WeKnora MCP 地址")
+    try:
+        result = await probe_library(config.url, config.token)
+    except WeKnoraError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {**result, "ready": config.ready}
 
 
 @router.post("/cron/proxy")

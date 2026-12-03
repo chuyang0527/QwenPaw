@@ -1,0 +1,6 @@
+# Local agent configuration and secrets (created from node.env.example.ps1)
+node.env.ps1
+
+# Python bytecode
+__pycache__/
+*.pyc

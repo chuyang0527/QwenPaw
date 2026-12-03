@@ -163,3 +163,6 @@ tmp/
 
 # Local Harness acceptance reports and raw measurements
 /docs/research/harness-*
+# Node Hub release artifacts (served from raw GitHub for online updates)
+!plugins/apps/node-hub/release/
+!plugins/apps/node-hub/release/*.zip

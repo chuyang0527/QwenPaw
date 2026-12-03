@@ -38,6 +38,9 @@ CREATE TABLE IF NOT EXISTS tasks (
     session_id  TEXT NOT NULL DEFAULT '',
     user_id     TEXT NOT NULL DEFAULT '',
     channel     TEXT NOT NULL DEFAULT '',
+    agent_id    TEXT NOT NULL DEFAULT '',
+    approval_level TEXT NOT NULL DEFAULT '',
+    group_id    TEXT NOT NULL DEFAULT '',
     status      TEXT NOT NULL DEFAULT 'queued',
     created_at  REAL NOT NULL,
     started_at  REAL,
@@ -58,6 +61,20 @@ CREATE TABLE IF NOT EXISTS events (
 );
 
 CREATE INDEX IF NOT EXISTS idx_events_task ON events(task_id, id);
+
+CREATE TABLE IF NOT EXISTS groups (
+    group_id   TEXT PRIMARY KEY,
+    name       TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    created_at REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS group_members (
+    group_id TEXT NOT NULL,
+    node_id  TEXT NOT NULL,
+    position INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (group_id, node_id)
+);
 
 CREATE TABLE IF NOT EXISTS device_chats (
     node_id       TEXT NOT NULL,
@@ -283,6 +300,77 @@ class Store:
         return cur.rowcount
 
     # ------------------------------------------------------------------
+    # Collaboration groups (cloud lead agent + member nodes)
+    # ------------------------------------------------------------------
+    def create_group(
+        self,
+        group_id: str,
+        name: str,
+        session_id: str,
+        node_ids: list[str],
+    ) -> dict[str, Any]:
+        now = _now()
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO groups (group_id, name, session_id, created_at) "
+                "VALUES (?, ?, ?, ?)",
+                (group_id, name, session_id, now),
+            )
+            for position, node_id in enumerate(node_ids):
+                self._conn.execute(
+                    "INSERT OR IGNORE INTO group_members "
+                    "(group_id, node_id, position) VALUES (?, ?, ?)",
+                    (group_id, node_id, position),
+                )
+            self._conn.commit()
+        return self.get_group(group_id) or {}
+
+    def get_group(self, group_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM groups WHERE group_id = ?",
+                (group_id,),
+            ).fetchone()
+            if row is None:
+                return None
+            members = self._conn.execute(
+                "SELECT node_id FROM group_members WHERE group_id = ? "
+                "ORDER BY position ASC",
+                (group_id,),
+            ).fetchall()
+        return {
+            "group_id": row["group_id"],
+            "name": row["name"],
+            "session_id": row["session_id"],
+            "created_at": row["created_at"],
+            "node_ids": [member["node_id"] for member in members],
+        }
+
+    def list_groups(self) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT group_id FROM groups ORDER BY created_at ASC",
+            ).fetchall()
+        return [
+            group
+            for group in (self.get_group(row["group_id"]) for row in rows)
+            if group
+        ]
+
+    def delete_group(self, group_id: str) -> bool:
+        with self._lock:
+            self._conn.execute(
+                "DELETE FROM group_members WHERE group_id = ?",
+                (group_id,),
+            )
+            cur = self._conn.execute(
+                "DELETE FROM groups WHERE group_id = ?",
+                (group_id,),
+            )
+            self._conn.commit()
+        return cur.rowcount > 0
+
+    # ------------------------------------------------------------------
     # Tasks
     # ------------------------------------------------------------------
     def create_task(
@@ -293,13 +381,28 @@ class Store:
         session_id: str = "",
         user_id: str = "",
         channel: str = "",
+        agent_id: str = "",
+        approval_level: str = "",
+        group_id: str = "",
     ) -> dict[str, Any]:
         with self._lock:
             self._conn.execute(
                 "INSERT INTO tasks (task_id, node_id, prompt, session_id, "
-                "user_id, channel, status, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, 'queued', ?)",
-                (task_id, node_id, prompt, session_id, user_id, channel, _now()),
+                "user_id, channel, agent_id, approval_level, group_id, "
+                "status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, "
+                "'queued', ?)",
+                (
+                    task_id,
+                    node_id,
+                    prompt,
+                    session_id,
+                    user_id,
+                    channel,
+                    agent_id,
+                    approval_level,
+                    group_id,
+                    _now(),
+                ),
             )
             self._conn.commit()
             row = self._conn.execute(
@@ -779,6 +882,21 @@ class Store:
             self._conn.execute(
                 "ALTER TABLE tasks ADD COLUMN channel TEXT NOT NULL DEFAULT ''",
             )
+        if "agent_id" not in task_columns:
+            self._conn.execute(
+                "ALTER TABLE tasks ADD COLUMN "
+                "agent_id TEXT NOT NULL DEFAULT ''",
+            )
+        if "approval_level" not in task_columns:
+            self._conn.execute(
+                "ALTER TABLE tasks ADD COLUMN "
+                "approval_level TEXT NOT NULL DEFAULT ''",
+            )
+        if "group_id" not in task_columns:
+            self._conn.execute(
+                "ALTER TABLE tasks ADD COLUMN "
+                "group_id TEXT NOT NULL DEFAULT ''",
+            )
         chat_columns = {
             row["name"]
             for row in self._conn.execute(
@@ -820,6 +938,9 @@ def _task_row(row: sqlite3.Row) -> dict[str, Any]:
         "session_id": row["session_id"],
         "user_id": row["user_id"],
         "channel": row["channel"],
+        "agent_id": row["agent_id"],
+        "approval_level": row["approval_level"],
+        "group_id": row["group_id"],
         "status": row["status"],
         "created_at": row["created_at"],
         "started_at": row["started_at"],

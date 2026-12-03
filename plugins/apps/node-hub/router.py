@@ -45,10 +45,16 @@ router = APIRouter()
 _UI_FILE = Path(__file__).resolve().parent / "ui" / "index.html"
 _MOBILE_UI_FILE = Path(__file__).resolve().parent / "ui" / "mobile.html"
 _NODE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
-_UPDATE_MANIFEST_URL = (
-    os.environ.get("NODE_HUB_UPDATE_URL", "").strip()
-    or "https://raw.githubusercontent.com/chuyang0527/QwenPaw/main/"
-    "plugins/apps/node-hub/release/version.json"
+_UPDATE_MANIFEST_URLS = tuple(
+    url
+    for url in (
+        os.environ.get("NODE_HUB_UPDATE_URL", "").strip(),
+        "https://raw.githubusercontent.com/chuyang0527/QwenPaw/main/"
+        "plugins/apps/node-hub/release/version.json",
+        "https://cdn.jsdelivr.net/gh/chuyang0527/QwenPaw@main/"
+        "plugins/apps/node-hub/release/version.json",
+    )
+    if url
 )
 
 
@@ -187,34 +193,43 @@ async def mobile_ui() -> HTMLResponse:
 async def check_update() -> dict[str, Any]:
     """Compare the installed version with the online release manifest."""
     current = _current_version()
-    try:
-        async with httpx.AsyncClient(
-            timeout=15,
-            follow_redirects=True,
-        ) as client:
-            response = await client.get(
-                _UPDATE_MANIFEST_URL,
-                headers={"Cache-Control": "no-cache"},
-            )
-            response.raise_for_status()
-            manifest = response.json()
-    except Exception as exc:  # noqa: BLE001 - surfaced to the UI
+    manifest = None
+    manifest_url = ""
+    last_error: Exception | None = None
+    async with httpx.AsyncClient(
+        timeout=15,
+        follow_redirects=True,
+    ) as client:
+        for url in _UPDATE_MANIFEST_URLS:
+            try:
+                response = await client.get(
+                    url,
+                    headers={"Cache-Control": "no-cache"},
+                )
+                response.raise_for_status()
+                manifest = response.json()
+                manifest_url = url
+                break
+            except Exception as exc:  # noqa: BLE001 - try the next mirror
+                last_error = exc
+    if manifest is None:
         raise HTTPException(
             502,
-            f"检查更新失败：{type(exc).__name__}",
-        ) from exc
+            "检查更新失败："
+            + (type(last_error).__name__ if last_error else "无法访问更新源"),
+        )
 
     latest = str(manifest.get("version") or "")
     zip_url = str(manifest.get("zip") or "")
     if zip_url:
-        zip_url = urljoin(_UPDATE_MANIFEST_URL, zip_url)
+        zip_url = urljoin(manifest_url, zip_url)
     return {
         "current": current,
         "latest": latest,
         "has_update": bool(latest) and _version_key(latest) > _version_key(current),
         "zip": zip_url,
         "notes": str(manifest.get("notes") or ""),
-        "manifest_url": _UPDATE_MANIFEST_URL,
+        "manifest_url": manifest_url,
     }
 
 

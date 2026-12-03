@@ -1,7 +1,7 @@
 {
   "id": "node-hub",
   "name": "Node Hub",
-  "version": "0.9.28",
+  "version": "0.9.29",
   "type": "general",
   "description": "Dispatch QwenPaw tasks to remote computers over an outbound WebSocket and stream results back to the hub.",
   "description_i18n": {

@@ -173,6 +173,11 @@ class GroupCreateRequest(BaseModel):
     node_ids: list[str] = Field(default_factory=list, max_length=50)
 
 
+class GroupUpdateRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=80)
+    node_ids: list[str] = Field(default_factory=list, max_length=50)
+
+
 class ApprovalDecisionRequest(BaseModel):
     request_id: str = Field(..., min_length=1, max_length=200)
     decision: str = Field(..., pattern="^(approve|deny)$")
@@ -506,6 +511,30 @@ async def delete_group(group_id: str) -> dict[str, Any]:
     if not hub.store.delete_group(group_id):
         raise HTTPException(404, "群组不存在")
     return {"deleted": group_id}
+
+
+@router.put("/groups/{group_id}")
+async def update_group(
+    group_id: str,
+    body: GroupUpdateRequest,
+) -> dict[str, Any]:
+    hub = get_hub()
+    if hub.store.get_group(group_id) is None:
+        raise HTTPException(404, "群组不存在")
+    node_ids = [
+        node_id
+        for node_id in dict.fromkeys(body.node_ids)
+        if node_id and node_id != LOCAL_NODE_ID
+    ]
+    if not node_ids:
+        raise HTTPException(400, "请至少选择一个成员节点")
+    for node_id in node_ids:
+        if hub.store.get_node(node_id) is None:
+            raise HTTPException(404, f"节点不存在：{node_id}")
+    group = hub.store.update_group(group_id, body.name.strip(), node_ids)
+    if group is None:
+        raise HTTPException(404, "群组不存在")
+    return {"group": _group_view(hub, group)}
 
 
 # ----------------------------------------------------------------------

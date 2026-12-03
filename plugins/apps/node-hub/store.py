@@ -371,6 +371,30 @@ class Store:
             self._conn.commit()
         return cur.rowcount > 0
 
+    def update_group(
+        self,
+        group_id: str,
+        name: str,
+        node_ids: list[str],
+    ) -> dict[str, Any] | None:
+        with self._lock:
+            self._conn.execute(
+                "UPDATE groups SET name = ? WHERE group_id = ?",
+                (name, group_id),
+            )
+            self._conn.execute(
+                "DELETE FROM group_members WHERE group_id = ?",
+                (group_id,),
+            )
+            for position, node_id in enumerate(node_ids):
+                self._conn.execute(
+                    "INSERT OR IGNORE INTO group_members "
+                    "(group_id, node_id, position) VALUES (?, ?, ?)",
+                    (group_id, node_id, position),
+                )
+            self._conn.commit()
+        return self.get_group(group_id)
+
     # ------------------------------------------------------------------
     # Tasks
     # ------------------------------------------------------------------

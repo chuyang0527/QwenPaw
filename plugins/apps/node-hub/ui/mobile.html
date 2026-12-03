@@ -1135,6 +1135,20 @@
     background:transparent;border:1px solid transparent;font-family:inherit;
   }
   .group-row.active{background:var(--soft);border-color:var(--line)}
+  .group-swipe{position:relative;overflow:hidden;border-radius:10px}
+  .group-actions{
+    position:absolute;top:0;right:0;bottom:0;display:flex;width:150px;
+  }
+  .group-actions button{
+    flex:1;border:none;font-size:12px;font-family:inherit;color:#fff;
+  }
+  .group-actions .g-edit{background:#4a6cf7}
+  .group-actions .g-del{background:var(--danger)}
+  .group-swipe .group-row{
+    position:relative;z-index:1;background:var(--bg);
+    transition:transform .2s;border-radius:10px;
+  }
+  .group-swipe.swiped .group-row{transform:translateX(-150px)}
   .group-row .g-name{font-size:13px;font-weight:600;color:var(--ink)}
   .group-row .g-sub{
     font-size:11px;color:var(--sub);max-width:100%;
@@ -1561,7 +1575,7 @@
 <div class="sheet" id="groupSheet" role="dialog" aria-label="新建协作群组">
   <div class="grabber"></div>
   <div class="sheet-head">
-    <h3>新建协作群组</h3>
+    <h3 id="groupSheetTitle">新建协作群组</h3>
     <button class="close-btn" id="groupClose" aria-label="关闭">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
     </button>
@@ -3505,10 +3519,15 @@
     list.innerHTML = state.groups.map((group) => {
       const names = (group.members || []).map((member) => member.name).join("、");
       const active = state.group && state.group.group_id === group.group_id;
-      return '<button class="group-row' + (active ? " active" : "") +
+      return '<div class="group-swipe" data-group-wrap="' + esc(group.group_id) + '">' +
+        '<div class="group-actions">' +
+        '<button class="g-edit" data-group-edit="' + esc(group.group_id) + '">编辑</button>' +
+        '<button class="g-del" data-group-delete="' + esc(group.group_id) + '">删除</button>' +
+        "</div>" +
+        '<button class="group-row' + (active ? " active" : "") +
         '" data-group="' + esc(group.group_id) + '">' +
         '<span class="g-name">' + esc(group.name) + "</span>" +
-        '<span class="g-sub">' + esc(names || "暂无成员") + "</span></button>";
+        '<span class="g-sub">' + esc(names || "暂无成员") + "</span></button></div>";
     }).join("");
     list.querySelectorAll("[data-group]").forEach((button) => {
       button.onclick = () => {
@@ -3518,6 +3537,77 @@
         if (group) openGroup(group);
       };
     });
+    list.querySelectorAll("[data-group-edit]").forEach((button) => {
+      button.onclick = () => {
+        const group = state.groups.find(
+          (item) => item.group_id === button.getAttribute("data-group-edit"),
+        );
+        if (group) openGroupSheet(group);
+      };
+    });
+    list.querySelectorAll("[data-group-delete]").forEach((button) => {
+      button.onclick = () => deleteGroupById(
+        button.getAttribute("data-group-delete"),
+      );
+    });
+    wireGroupSwipe(list);
+  }
+
+  function wireGroupSwipe(list) {
+    list.querySelectorAll(".group-swipe").forEach((wrap) => {
+      const row = wrap.querySelector(".group-row");
+      let startX = 0;
+      let startY = 0;
+      let dx = 0;
+      let horizontal = false;
+      row.addEventListener("touchstart", (event) => {
+        const touch = event.touches[0];
+        startX = touch.clientX;
+        startY = touch.clientY;
+        dx = 0;
+        horizontal = false;
+      }, { passive: true });
+      row.addEventListener("touchmove", (event) => {
+        const touch = event.touches[0];
+        const moveX = touch.clientX - startX;
+        const moveY = touch.clientY - startY;
+        if (!horizontal && Math.abs(moveX) < Math.abs(moveY)) return;
+        horizontal = true;
+        dx = Math.max(-150, Math.min(0, moveX));
+        row.style.transition = "none";
+        row.style.transform = "translateX(" + dx + "px)";
+      }, { passive: true });
+      row.addEventListener("touchend", () => {
+        row.style.transition = "";
+        row.style.transform = "";
+        if (dx < -45) {
+          list.querySelectorAll(".group-swipe.swiped").forEach((other) => {
+            if (other !== wrap) other.classList.remove("swiped");
+          });
+          wrap.classList.add("swiped");
+        } else if (dx > 20) {
+          wrap.classList.remove("swiped");
+        }
+        dx = 0;
+        horizontal = false;
+      });
+    });
+  }
+
+  async function deleteGroupById(groupId) {
+    if (!confirm("删除群组？群里的会话会保留。")) return;
+    try {
+      await api("/groups/" + encodeURIComponent(groupId), { method: "DELETE" });
+      state.groups = state.groups.filter((item) => item.group_id !== groupId);
+      if (state.group && state.group.group_id === groupId) {
+        state.group = null;
+        state.sessionId = null;
+      }
+      renderAll();
+      toast("群组已删除");
+    } catch (e) {
+      toast(e.message || "删除失败");
+    }
   }
 
   function openGroup(group) {
@@ -3541,23 +3631,29 @@
     hint.className = "lib-hint" + (kind ? " " + kind : "");
   }
 
-  function openGroupSheet() {
+  function openGroupSheet(group) {
     const nodes = state.nodes.filter((node) => node.node_id !== "cloud");
     if (!nodes.length) {
       toast("请先在节点列表添加节点");
       return;
     }
+    state.editingGroup = group || null;
+    const selected = new Set((group && group.node_ids) || []);
+    $("groupSheetTitle").textContent = group ? "编辑群组" : "新建协作群组";
+    $("groupCreate").textContent = group ? "保存" : "创建群组";
     $("groupMembers").innerHTML = nodes.map((node) =>
-      '<label class="gm"><input type="checkbox" value="' + esc(node.node_id) + '">' +
+      '<label class="gm"><input type="checkbox" value="' + esc(node.node_id) + '"' +
+      (selected.has(node.node_id) ? " checked" : "") + ">" +
       "<span>" + esc(node.name) + "</span><em>" +
       (node.online ? "在线" : "离线") + "</em></label>").join("");
-    $("groupName").value = "";
+    $("groupName").value = group ? group.name : "";
     setGroupHint("");
     $("groupSheet").classList.add("open");
     $("sheetScrim").classList.add("show");
   }
 
   function closeGroupSheet() {
+    state.editingGroup = null;
     $("groupSheet").classList.remove("open");
     if (!$("librarySheet").classList.contains("open") &&
       !$("artifactSheet").classList.contains("open") &&
@@ -3579,7 +3675,29 @@
       setGroupHint("请选择至少一个成员节点", "err");
       return;
     }
+    const editing = state.editingGroup;
     try {
+      if (editing) {
+        const data = await api(
+          "/groups/" + encodeURIComponent(editing.group_id),
+          {
+            method: "PUT",
+            body: JSON.stringify({ name: name, node_ids: ids }),
+          },
+        );
+        const index = state.groups.findIndex(
+          (item) => item.group_id === data.group.group_id,
+        );
+        if (index >= 0) state.groups[index] = data.group;
+        if (state.group && state.group.group_id === data.group.group_id) {
+          state.group = data.group;
+        }
+        state.editingGroup = null;
+        closeGroupSheet();
+        renderAll();
+        toast("群组已更新");
+        return;
+      }
       const data = await api("/groups", {
         method: "POST",
         body: JSON.stringify({ name: name, node_ids: ids }),
@@ -3590,7 +3708,7 @@
       openGroup(data.group);
       toast("群组已创建");
     } catch (e) {
-      setGroupHint(e.message || "创建失败", "err");
+      setGroupHint(e.message || "保存失败", "err");
     }
   }
 

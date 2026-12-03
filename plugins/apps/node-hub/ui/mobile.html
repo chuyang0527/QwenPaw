@@ -506,7 +506,7 @@
   html[data-theme="dark"] .tab.active{color:#f1f2ee}
   html[data-theme="dark"] .round-btn{color:var(--ink)}
   html[data-theme="dark"] .icon-btn{color:#b9bbb5}
-  html[data-theme="dark"] #drawer{background:#181b19}
+  html[data-theme="dark"] #drawer{--drawer-bg:#181b19;background:var(--drawer-bg)}
   html[data-theme="dark"] .steps-head{color:var(--ink)}
   html[data-theme="dark"] .step{color:#c9cbc5}
   html[data-theme="dark"] .steps-head .chev{color:#8a8d87}
@@ -843,9 +843,10 @@
   }
   .scrim.show{opacity:1;pointer-events:auto}
   #drawer{
+    --drawer-bg:#f7f7f4;
     position:fixed;top:0;bottom:0;left:0;z-index:40;
     width:86%;max-width:370px;
-    background:#f7f7f4;
+    background:var(--drawer-bg);
     border-radius:0 28px 28px 0;
     transform:translateX(-104%);
     transition:transform .3s cubic-bezier(.2,.8,.2,1);
@@ -1132,22 +1133,26 @@
   .group-row{
     display:flex;flex-direction:column;align-items:flex-start;gap:2px;
     width:100%;text-align:left;padding:9px 10px;border-radius:10px;
-    background:transparent;border:1px solid transparent;font-family:inherit;
+    background:transparent;border:none;font-family:inherit;
   }
-  .group-row.active{background:var(--soft);border-color:var(--line)}
+  .group-row.active{background:var(--soft)}
   .group-swipe{position:relative;overflow:hidden;border-radius:10px}
   .group-actions{
     position:absolute;top:0;right:0;bottom:0;display:flex;width:150px;
+    align-items:center;justify-content:flex-end;gap:18px;padding-right:14px;
   }
   .group-actions button{
-    flex:1;border:none;font-size:12px;font-family:inherit;color:#fff;
+    flex:0 0 auto;background:transparent;border:none;padding:0;
+    font-size:13px;font-family:inherit;
   }
-  .group-actions .g-edit{background:#4a6cf7}
-  .group-actions .g-del{background:var(--danger)}
+  .group-actions button:focus{outline:none}
+  .group-actions .g-edit{color:#6f8cff}
+  .group-actions .g-del{color:var(--danger)}
   .group-swipe .group-row{
-    position:relative;z-index:1;background:var(--bg);
-    transition:transform .2s;border-radius:10px;
+    position:relative;z-index:1;background:var(--drawer-bg);
+    transition:transform .2s;border-radius:10px;outline:none;
   }
+  .group-swipe .group-row:focus{outline:none}
   .group-swipe.swiped .group-row{transform:translateX(-150px)}
   .group-row .g-name{font-size:13px;font-weight:600;color:var(--ink)}
   .group-row .g-sub{

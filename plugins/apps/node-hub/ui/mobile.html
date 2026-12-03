@@ -3563,13 +3563,15 @@
       const row = wrap.querySelector(".group-row");
       let startX = 0;
       let startY = 0;
+      let baseOffset = 0;
       let dx = 0;
       let horizontal = false;
       row.addEventListener("touchstart", (event) => {
         const touch = event.touches[0];
         startX = touch.clientX;
         startY = touch.clientY;
-        dx = 0;
+        baseOffset = wrap.classList.contains("swiped") ? -150 : 0;
+        dx = baseOffset;
         horizontal = false;
       }, { passive: true });
       row.addEventListener("touchmove", (event) => {
@@ -3578,19 +3580,19 @@
         const moveY = touch.clientY - startY;
         if (!horizontal && Math.abs(moveX) < Math.abs(moveY)) return;
         horizontal = true;
-        dx = Math.max(-150, Math.min(0, moveX));
+        dx = Math.max(-150, Math.min(0, baseOffset + moveX));
         row.style.transition = "none";
         row.style.transform = "translateX(" + dx + "px)";
       }, { passive: true });
       row.addEventListener("touchend", () => {
         row.style.transition = "";
         row.style.transform = "";
-        if (dx < -45) {
+        if (dx < -75) {
           list.querySelectorAll(".group-swipe.swiped").forEach((other) => {
             if (other !== wrap) other.classList.remove("swiped");
           });
           wrap.classList.add("swiped");
-        } else if (dx > 20) {
+        } else {
           wrap.classList.remove("swiped");
         }
         dx = 0;

@@ -1,5 +1,5 @@
 {
-  "version": "0.9.45",
-  "zip": "node-hub-0.9.45.zip",
-  "notes": "群组左滑样式修正"
+  "version": "0.9.46",
+  "zip": "node-hub-0.9.46.zip",
+  "notes": "左滑后可右滑收起"
 }

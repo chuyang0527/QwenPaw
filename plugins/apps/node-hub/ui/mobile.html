@@ -877,6 +877,23 @@
     font-size:14px;font-weight:500;
     padding:0 6px 10px;
   }
+  .section-mode{
+    margin-left:auto;width:26px;height:26px;border-radius:8px;
+    display:flex;align-items:center;justify-content:center;
+    background:transparent;border:none;color:var(--sub);
+  }
+  .section-mode:active{background:var(--soft)}
+  .mode-menu{
+    display:none;margin:0 6px 8px;padding:5px;
+    background:var(--surface);border:1px solid var(--line);border-radius:12px;
+  }
+  .mode-menu.open{display:block}
+  .mode-menu button{
+    display:block;width:100%;text-align:left;padding:8px 10px;
+    border-radius:8px;font-size:13px;color:var(--ink);font-family:inherit;
+    background:transparent;border:none;
+  }
+  .mode-menu button.active{background:var(--soft);color:var(--green);font-weight:600}
   .session-list{flex:1 1 auto;overflow-y:auto;overflow-x:hidden;margin:0 -6px;padding:0 6px}
   .session{
     display:flex;align-items:center;gap:10px;
@@ -1273,7 +1290,15 @@
   <div class="group-list" id="groupList"></div>
   <div class="section-title">
     任务
+    <button class="section-mode" id="sessionGroupMode" aria-label="分类方式">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4" width="7" height="6" rx="1.6"/><rect x="13.5" y="4" width="7" height="6" rx="1.6"/><rect x="3.5" y="14" width="7" height="6" rx="1.6"/><rect x="13.5" y="14" width="7" height="6" rx="1.6"/></svg>
+    </button>
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+  </div>
+  <div class="mode-menu" id="sessionGroupMenu">
+    <button data-session-mode="none">不分组</button>
+    <button data-session-mode="time">按时间</button>
+    <button data-session-mode="source">按来源</button>
   </div>
   <div class="session-list" id="sessionList"></div>
 </aside>
@@ -1675,6 +1700,7 @@
     trace: {},
     stepsOpen: {},
     sessionGroups: {},
+    sessionGroupMode: localStorage.getItem("nodehub_session_group") || "source",
     artifactsOpen: {},
     traceLoading: {},
     approvals: {},
@@ -3702,6 +3728,69 @@
     }
   }
 
+  function sessionTimeGroupKey(ts) {
+    const now = new Date();
+    const start = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate(),
+    ).getTime() / 1000;
+    if (!ts) return "older";
+    if (ts >= start) return "today";
+    if (ts >= start - 86400) return "yesterday";
+    if (ts >= start - 6 * 86400) return "week";
+    if (ts >= start - 29 * 86400) return "month";
+    return "older";
+  }
+
+  function sessionGroupsFor(entries) {
+    const mode = state.sessionGroupMode;
+    if (mode === "none") {
+      return [
+        { key: "all", label: "", locked: false, entries: entries, defaultOpen: true },
+      ];
+    }
+    if (mode === "time") {
+      const defs = [
+        ["today", "今天"],
+        ["yesterday", "昨天"],
+        ["week", "7天内"],
+        ["month", "30天内"],
+        ["older", "更早"],
+      ];
+      const buckets = { today: [], yesterday: [], week: [], month: [], older: [] };
+      entries.forEach((entry) => {
+        buckets[sessionTimeGroupKey(entry.ts)].push(entry);
+      });
+      return defs.map(([key, label]) => ({
+        key: "time:" + key,
+        label: label,
+        locked: false,
+        entries: buckets[key],
+        defaultOpen: true,
+      }));
+    }
+    const defs = [
+      ["chat", "未分组", false],
+      ["cron", "定时任务对话", true],
+      ["subagent", "与子智能体的对话", true],
+    ];
+    const buckets = { chat: [], cron: [], subagent: [] };
+    entries.forEach((entry) => {
+      const source = entry.kind === "history" && entry.chat
+        ? (entry.chat.source || "chat")
+        : "chat";
+      (buckets[source] || buckets.chat).push(entry);
+    });
+    return defs.map(([key, label, locked]) => ({
+      key: key,
+      label: label,
+      locked: locked,
+      entries: buckets[key],
+      defaultOpen: key === "chat",
+    }));
+  }
+
   function renderSessions() {
     const sessions = sessionsFor(state.target);
     const deviceChats = state.deviceChats;
@@ -3754,23 +3843,51 @@
       list.innerHTML = '<div class="drawer-empty">还没有任务，点上面新建。</div>';
       return;
     }
-    const buckets = {
-      chat: { label: "未分组", locked: false, entries: [] },
-      cron: { label: "定时任务对话", locked: true, entries: [] },
-      subagent: { label: "与子智能体的对话", locked: true, entries: [] },
+    const groups = sessionGroupsFor(entries);
+    const appendEntry = (entry) => {
+      const button = document.createElement("button");
+      const currentChat = state.deviceChat &&
+        (entry.kind === "history" && entry.chat &&
+          (entry.chat.chat_id || entry.chat.id) === state.deviceChat.chat_id);
+      button.className = "session" + (
+        (entry.kind === "hub" && entry.session.id === state.sessionId) || currentChat
+          ? " current" : ""
+      );
+      const badge = entry.kind === "history"
+        ? '<span class="session-cloud" title="云端同步">' + ICONS.cloud + "</span>"
+        : "";
+      const pin = state.pins.has(entryPinKey(entry))
+        ? '<span class="session-pin" title="置顶">' + ICONS.pin + "</span>"
+        : "";
+      button.innerHTML =
+        '<span class="t">' + badge + pin + esc(entry.title) + "</span>" +
+        '<span class="time">' + esc(entry.ts ? ago(entry.ts) : "") + "</span>";
+      button.onclick = () => {
+        if (entry.kind === "history") {
+          openDeviceChat(entry.chat);
+          return;
+        }
+        state.tab = "chat";
+        clearDeviceChat();
+        state.sessionId = entry.session.id;
+        state.sessionTitle = entry.title;
+        state.forceScroll = true;
+        document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.getAttribute("data-tab") === "chat"));
+        closeDrawer();
+        renderAll();
+        hydrateSession();
+      };
+      list.appendChild(button);
     };
-    entries.forEach((entry) => {
-      const source = entry.kind === "history" && entry.chat
-        ? (entry.chat.source || "chat")
-        : "chat";
-      (buckets[source] || buckets.chat).entries.push(entry);
-    });
-    ["chat", "cron", "subagent"].forEach((key) => {
-      const group = buckets[key];
+    groups.forEach((group) => {
       if (!group.entries.length) return;
-      const open = state.sessionGroups[key] !== undefined
-        ? state.sessionGroups[key]
-        : key === "chat";
+      if (!group.label) {
+        group.entries.forEach(appendEntry);
+        return;
+      }
+      const open = state.sessionGroups[group.key] !== undefined
+        ? state.sessionGroups[group.key]
+        : group.defaultOpen;
       const header = document.createElement("button");
       header.className = "session-group" + (open ? "" : " closed");
       header.innerHTML =
@@ -3779,46 +3896,18 @@
         '<span class="count">' + group.entries.length + "</span>" +
         (group.locked ? '<span class="lock">🔒</span>' : "");
       header.onclick = () => {
-        state.sessionGroups[key] = !open;
+        state.sessionGroups[group.key] = !open;
         renderSessions();
       };
       list.appendChild(header);
       if (!open) return;
-      group.entries.forEach((entry) => {
-        const button = document.createElement("button");
-        const currentChat = state.deviceChat &&
-          (entry.kind === "history" && entry.chat &&
-            (entry.chat.chat_id || entry.chat.id) === state.deviceChat.chat_id);
-        button.className = "session" + (
-          (entry.kind === "hub" && entry.session.id === state.sessionId) || currentChat
-            ? " current" : ""
-        );
-        const badge = entry.kind === "history"
-          ? '<span class="session-cloud" title="云端同步">' + ICONS.cloud + "</span>"
-          : "";
-        const pin = state.pins.has(entryPinKey(entry))
-          ? '<span class="session-pin" title="置顶">' + ICONS.pin + "</span>"
-          : "";
-        button.innerHTML =
-          '<span class="t">' + badge + pin + esc(entry.title) + "</span>" +
-          '<span class="time">' + esc(entry.ts ? ago(entry.ts) : "") + "</span>";
-        button.onclick = () => {
-          if (entry.kind === "history") {
-            openDeviceChat(entry.chat);
-            return;
-          }
-          state.tab = "chat";
-          clearDeviceChat();
-          state.sessionId = entry.session.id;
-          state.sessionTitle = entry.title;
-          state.forceScroll = true;
-          document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.getAttribute("data-tab") === "chat"));
-          closeDrawer();
-          renderAll();
-          hydrateSession();
-        };
-        list.appendChild(button);
-      });
+      group.entries.forEach(appendEntry);
+    });
+    document.querySelectorAll("[data-session-mode]").forEach((button) => {
+      button.classList.toggle(
+        "active",
+        button.getAttribute("data-session-mode") === state.sessionGroupMode,
+      );
     });
   }
   async function loadDeviceChats() {
@@ -5648,6 +5737,7 @@
     $("drawer").classList.remove("open");
     $("drawer").setAttribute("aria-hidden", "true");
     $("drawerScrim").classList.remove("show");
+    $("sessionGroupMenu").classList.remove("open");
   }
   function openSheet(which) {
     if (which === "device") {
@@ -5787,6 +5877,27 @@
 
   // ---------------------------------------------------------------- events
   $("btnDrawer").onclick = openDrawer;
+  $("sessionGroupMode").onclick = (event) => {
+    event.stopPropagation();
+    $("sessionGroupMenu").classList.toggle("open");
+  };
+  document.querySelectorAll("[data-session-mode]").forEach((button) => {
+    button.onclick = () => {
+      state.sessionGroupMode =
+        button.getAttribute("data-session-mode") || "source";
+      localStorage.setItem("nodehub_session_group", state.sessionGroupMode);
+      $("sessionGroupMenu").classList.remove("open");
+      renderSessions();
+    };
+  });
+  document.addEventListener("click", (event) => {
+    const menu = $("sessionGroupMenu");
+    if (menu.classList.contains("open") &&
+      !menu.contains(event.target) &&
+      !event.target.closest("#sessionGroupMode")) {
+      menu.classList.remove("open");
+    }
+  });
   $("btnTopNew").onclick = newSession;
   $("btnTopMore").onclick = (event) => {
     event.stopPropagation();

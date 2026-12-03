@@ -1124,6 +1124,39 @@
     margin:8px 0 4px;padding:10px 12px;border-radius:12px;
     background:var(--soft);font-size:12px;color:var(--sub);line-height:1.5;
   }
+  /* ---------- device management ---------- */
+  .dev-toolbar{display:flex;justify-content:flex-end;margin:0 0 12px}
+  .dev-add{
+    border:1px solid var(--line);background:var(--surface);color:var(--ink);
+    border-radius:999px;padding:8px 14px;font-size:13px;font-family:inherit;
+  }
+  .dev-list{display:flex;flex-direction:column;gap:10px}
+  .dev-card{
+    background:var(--surface);border:1px solid var(--line);
+    border-radius:14px;padding:13px 14px;
+  }
+  .dev-top{display:flex;align-items:center;gap:8px}
+  .dev-name{font-size:15px;font-weight:700}
+  .dev-card .badge{font-size:11px;padding:1px 8px;border-radius:999px}
+  .dev-card .badge.online{background:var(--green-bg);color:var(--green)}
+  .dev-card .badge.offline{background:var(--soft);color:var(--sub)}
+  .dev-id{
+    font-family:ui-monospace,Consolas,monospace;font-size:11px;
+    color:var(--sub);margin-top:2px;
+  }
+  .dev-meta{font-size:12px;color:var(--sub);margin-top:6px}
+  .dev-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:10px}
+  .dev-actions button{
+    border:1px solid var(--line);background:transparent;border-radius:8px;
+    padding:5px 10px;font-size:12px;color:var(--sub);font-family:inherit;
+  }
+  .dev-note{font-size:12px;color:var(--sub);margin-top:14px;line-height:1.5}
+  .dev-empty{font-size:13px;color:var(--sub);padding:10px 2px}
+  code.cmd{
+    display:block;background:#0f1a18;color:#cfe6e1;border-radius:9px;
+    padding:12px;font-family:ui-monospace,Consolas,monospace;font-size:12px;
+    white-space:pre-wrap;word-break:break-all;margin:8px 0;
+  }
 </style>
 </head>
 <body>
@@ -1509,6 +1542,36 @@
   </div>
 </div>
 
+<div class="sheet" id="nodeSheet" role="dialog" aria-label="添加节点">
+  <div class="grabber"></div>
+  <div class="sheet-head">
+    <h3>添加节点</h3>
+    <button class="close-btn" id="nodeClose" aria-label="关闭">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </div>
+  <div class="lib-form" id="nodeForm">
+    <label class="lib-field"><span>节点名称</span>
+      <input id="nodeName" placeholder="例如：书房电脑" maxlength="80"></label>
+    <label class="lib-field"><span>节点 ID（可选）</span>
+      <input id="nodeId" placeholder="study-pc" maxlength="64" autocapitalize="off" spellcheck="false"></label>
+    <div class="lib-actions">
+      <button class="primary" id="nodeCreate">生成接入令牌</button>
+    </div>
+    <div class="lib-hint" id="nodeHint"></div>
+  </div>
+  <div class="lib-form" id="nodeTokenBox" style="display:none">
+    <div class="lib-hint ok">令牌只显示这一次，请保存好。</div>
+    <code class="cmd" id="nodeToken"></code>
+    <div class="lib-hint">在目标电脑上运行：</div>
+    <code class="cmd" id="nodeCmd"></code>
+    <div class="lib-actions">
+      <button id="nodeCopy">复制命令</button>
+      <button class="primary" id="nodeDone">完成</button>
+    </div>
+  </div>
+</div>
+
 <div id="toast"></div>
 
 <script>
@@ -1592,6 +1655,7 @@
     tasks: [],
     groups: [],
     group: null,
+    devicesOpen: false,
     target: "cloud",
     sessionId: null,
     sessionTitle: null,
@@ -3419,6 +3483,7 @@
 
   function openGroup(group) {
     state.group = group;
+    state.devicesOpen = false;
     state.deviceChat = null;
     state.target = "cloud";
     state.sessionId = group.session_id;
@@ -3487,6 +3552,140 @@
       toast("群组已创建");
     } catch (e) {
       setGroupHint(e.message || "创建失败", "err");
+    }
+  }
+
+  function renderDevices() {
+    const rows = state.nodes.map((node) =>
+      '<div class="dev-card">' +
+      '<div class="dev-top"><span class="dev-name">' + esc(node.name) + "</span>" +
+      '<span class="badge ' + (node.online ? "online" : "offline") + '">' +
+      (node.online ? "在线" : "离线") + "</span></div>" +
+      '<div class="dev-id">' + esc(node.node_id) + "</div>" +
+      '<div class="dev-meta">最后在线 ' + ago(node.last_seen) + "</div>" +
+      '<div class="dev-actions">' +
+      '<button data-node-rotate="' + esc(node.node_id) + '">重置令牌</button>' +
+      '<button data-node-delete="' + esc(node.node_id) + '">删除</button>' +
+      "</div></div>").join("");
+    view.innerHTML =
+      '<div class="simple-page">' +
+      simpleHeader("智能设备", true) +
+      '<div class="dev-toolbar"><button class="dev-add" id="devAdd">＋ 添加节点</button></div>' +
+      '<div class="dev-list">' +
+      (rows || '<div class="dev-empty">还没有节点，点「添加节点」生成接入令牌。</div>') +
+      "</div>" +
+      '<div class="dev-note">云端主 Agent 会自动作为协调者；这里添加的是执行任务的电脑。</div>' +
+      "</div>";
+    $("simpleBack").onclick = () => {
+      state.devicesOpen = false;
+      renderAll();
+    };
+    $("devAdd").onclick = openNodeSheet;
+    view.querySelectorAll("[data-node-rotate]").forEach((button) => {
+      button.onclick = () => rotateNode(button.getAttribute("data-node-rotate"));
+    });
+    view.querySelectorAll("[data-node-delete]").forEach((button) => {
+      button.onclick = () => deleteNodeById(button.getAttribute("data-node-delete"));
+    });
+  }
+
+  function setNodeHint(text, kind) {
+    const hint = $("nodeHint");
+    hint.textContent = text || "";
+    hint.className = "lib-hint" + (kind ? " " + kind : "");
+  }
+
+  function openNodeSheet() {
+    $("nodeForm").style.display = "";
+    $("nodeTokenBox").style.display = "none";
+    $("nodeName").value = "";
+    $("nodeId").value = "";
+    setNodeHint("");
+    $("nodeSheet").classList.add("open");
+    $("sheetScrim").classList.add("show");
+    setTimeout(() => $("nodeName").focus(), 80);
+  }
+
+  function closeNodeSheet() {
+    $("nodeSheet").classList.remove("open");
+    if (!$("groupSheet").classList.contains("open") &&
+      !$("librarySheet").classList.contains("open") &&
+      !$("artifactSheet").classList.contains("open") &&
+      !$("deviceSheet").classList.contains("open")) {
+      $("sheetScrim").classList.remove("show");
+    }
+  }
+
+  function showNodeToken(name, nodeId, token) {
+    $("nodeForm").style.display = "none";
+    $("nodeTokenBox").style.display = "";
+    $("nodeToken").textContent = token;
+    const command = "python agent.py --hub ws://" + location.host +
+      " --token " + token + " --node-id " + nodeId +
+      ' --name "' + name + '"';
+    $("nodeCmd").textContent = command;
+    $("nodeCopy").onclick = () => {
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(command).then(
+          () => toast("已复制启动命令"),
+          () => toast("复制失败，请长按选择"),
+        );
+      } else {
+        toast("请长按选择复制");
+      }
+    };
+    $("nodeDone").onclick = () => {
+      closeNodeSheet();
+      load();
+    };
+  }
+
+  async function createNodeNow() {
+    const name = $("nodeName").value.trim();
+    if (!name) {
+      setNodeHint("请填写节点名称", "err");
+      return;
+    }
+    const nodeId = $("nodeId").value.trim();
+    try {
+      const body = nodeId ? { name: name, node_id: nodeId } : { name: name };
+      const data = await api("/nodes", {
+        method: "POST",
+        body: JSON.stringify(body),
+      });
+      showNodeToken(data.node.name, data.node.node_id, data.token);
+      load();
+    } catch (e) {
+      setNodeHint(e.message || "创建失败", "err");
+    }
+  }
+
+  async function rotateNode(nodeId) {
+    if (!confirm("重置后旧令牌立即失效，需要用新令牌重启该节点。继续？")) {
+      return;
+    }
+    try {
+      const data = await api(
+        "/nodes/" + encodeURIComponent(nodeId) + "/rotate",
+        { method: "POST" },
+      );
+      const node = state.nodes.find((item) => item.node_id === nodeId) ||
+        { name: nodeId };
+      openNodeSheet();
+      showNodeToken(node.name, nodeId, data.token);
+    } catch (e) {
+      toast(e.message || "重置失败");
+    }
+  }
+
+  async function deleteNodeById(nodeId) {
+    if (!confirm("删除节点「" + nodeId + "」？")) return;
+    try {
+      await api("/nodes/" + encodeURIComponent(nodeId), { method: "DELETE" });
+      toast("已删除");
+      load();
+    } catch (e) {
+      toast(e.message || "删除失败");
     }
   }
 
@@ -4175,6 +4374,7 @@
     const chatId = chat.chat_id || chat.id;
     if (!chatId) return;
     state.group = null;
+    state.devicesOpen = false;
     state.deviceChat = {
       node: node,
       chat_id: chatId,
@@ -5256,10 +5456,8 @@
     const devicesRow = view.querySelector("[data-devices]");
     if (devicesRow) {
       devicesRow.onclick = () => {
-        const suffix = token ? "?token=" + encodeURIComponent(token) : "";
-        const target = "/api/node-hub/ui" + suffix;
-        const opened = window.open(target, "_blank");
-        if (!opened) window.location.href = target;
+        state.devicesOpen = true;
+        renderAll();
       };
     }
     const aboutRow = view.querySelector("[data-about]");
@@ -5332,6 +5530,13 @@
   }
 
   function renderMain() {
+    if (state.devicesOpen) {
+      $("mainHeader").style.display = "none";
+      $("composerWrap").style.display = "none";
+      renderDevices();
+      renderSessions();
+      return;
+    }
     const chat = state.tab === "chat";
     $("mainHeader").style.display = chat ? "" : "none";
     $("composerWrap").style.display = chat ? "" : "none";
@@ -5420,6 +5625,7 @@
     closeChatMenu();
     clearDeviceChat();
     state.group = null;
+    state.devicesOpen = false;
     state.sessionId = "m-" + (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()));
     state.sessionTitle = null;
     state.tab = "chat";
@@ -5557,10 +5763,12 @@
   $("btnDevice").onclick = () => openSheet("device");
   $("drawerDevice").onclick = () => openSheet("device");
   $("btnCloseSheet").onclick = closeSheet;
-  $("sheetScrim").onclick = () => { closeSheet(); closeArtifactSheet(); closeLibrarySheet(); closeGroupSheet(); };
+  $("sheetScrim").onclick = () => { closeSheet(); closeArtifactSheet(); closeLibrarySheet(); closeGroupSheet(); closeNodeSheet(); };
   $("btnNewGroup").onclick = openGroupSheet;
   $("groupClose").onclick = closeGroupSheet;
   $("groupCreate").onclick = createGroupNow;
+  $("nodeClose").onclick = closeNodeSheet;
+  $("nodeCreate").onclick = createNodeNow;
   $("btnNewTask").onclick = newSession;
   $("btnPlus").onclick = () => openSheet("plus");
   $("btnClosePlus").onclick = closeSheet;
@@ -5629,6 +5837,7 @@
   document.querySelectorAll(".tab").forEach((tab) => {
     tab.onclick = () => {
       const key = tab.getAttribute("data-tab");
+      state.devicesOpen = false;
       state.tab = key;
       document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t === tab));
       if (key === "cron") {

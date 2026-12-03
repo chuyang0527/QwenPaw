@@ -1,5 +1,5 @@
 {
-  "version": "0.9.37",
-  "zip": "node-hub-0.9.37.zip",
-  "notes": "群组最终回复优先使用任务结果"
+  "version": "0.9.38",
+  "zip": "node-hub-0.9.38.zip",
+  "notes": "智能设备入口打开节点管理页"
 }

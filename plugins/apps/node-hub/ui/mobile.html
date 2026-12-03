@@ -5226,7 +5226,7 @@
       menuRow("palette", "主题色", themeLabel(), 'data-theme-row="1"') +
       menuRow("settings", "偏好设置", "", 'data-console="' + CONSOLE_SETTINGS + '"') +
       menuRow("library", "存储空间", "", 'data-console="' + CONSOLE_FILES + '"') +
-      menuRow("grid", "智能设备", "已绑定 " + (state.nodes.length + 1) + " 台", 'data-devices="1"') +
+      menuRow("grid", "智能设备", "管理节点 · 已绑定 " + (state.nodes.length + 1) + " 台", 'data-devices="1"') +
       "</div>" +
       '<div class="menu-card">' +
       menuRow("avatar", "头像管理", "", 'data-console="' + CONSOLE_SETTINGS + '"') +
@@ -5255,9 +5255,12 @@
     if (themeRow) themeRow.onclick = cycleTheme;
     const devicesRow = view.querySelector("[data-devices]");
     if (devicesRow) {
-      devicesRow.onclick = () => toast(
-        "已绑定 " + (state.nodes.length + 1) + " 台设备（含云电脑）",
-      );
+      devicesRow.onclick = () => {
+        const suffix = token ? "?token=" + encodeURIComponent(token) : "";
+        const target = "/api/node-hub/ui" + suffix;
+        const opened = window.open(target, "_blank");
+        if (!opened) window.location.href = target;
+      };
     }
     const aboutRow = view.querySelector("[data-about]");
     if (aboutRow) {

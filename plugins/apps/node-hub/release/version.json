@@ -1,5 +1,5 @@
 {
-  "version": "0.9.39",
-  "zip": "node-hub-0.9.39.zip",
-  "notes": "智能设备改为应用内节点管理"
+  "version": "0.9.40",
+  "zip": "node-hub-0.9.40.zip",
+  "notes": "我的页面去掉跳转项，保留控制台入口"
 }

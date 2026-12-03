@@ -5424,23 +5424,16 @@
       '<span class="me-pill">本地</span></div>' +
       '<div class="menu-card">' +
       menuRow("palette", "主题色", themeLabel(), 'data-theme-row="1"') +
-      menuRow("settings", "偏好设置", "", 'data-console="' + CONSOLE_SETTINGS + '"') +
-      menuRow("library", "存储空间", "", 'data-console="' + CONSOLE_FILES + '"') +
+      menuRow("play", "自动朗读", state.autoRead ? "已开启" : "已关闭", 'data-autoread="1"') +
       menuRow("grid", "智能设备", "管理节点 · 已绑定 " + (state.nodes.length + 1) + " 台", 'data-devices="1"') +
       "</div>" +
       '<div class="menu-card">' +
-      menuRow("avatar", "头像管理", "", 'data-console="' + CONSOLE_SETTINGS + '"') +
-      menuRow("palette", "外观", "", 'data-console="' + CONSOLE_SETTINGS + '"') +
-      menuRow("message", "消息展示", "", 'data-console="' + CONSOLE_SETTINGS + '"') +
-      menuRow("settings", "设置", "", 'data-console="' + CONSOLE_SETTINGS + '"') +
+      menuRow("download", "插件更新", "检查在线新版本", 'data-plugin-update="1"') +
+      menuRow("settings", "QwenPaw 控制台", "模型、账号等高级设置", 'data-console="' + CONSOLE_SETTINGS + '"') +
       "</div>" +
       '<div class="menu-card">' +
       menuRow("book", "教程", "QwenPaw 使用文档", 'data-external="' + DOCS_HOME + '"') +
-      menuRow("fileText", "更新日志", "GitHub Releases", 'data-external="' + GITHUB_RELEASES + '"') +
-      menuRow("download", "插件更新", "检查在线新版本", 'data-plugin-update="1"') +
-      menuRow("help", "常见问题", "FAQ", 'data-external="' + DOCS_FAQ + '"') +
-      menuRow("play", "功能演示", "看看能做什么", 'data-external="' + DOCS_HOME + '"') +
-      menuRow("github", "GitHub", "agentscope-ai/QwenPaw", 'data-external="' + GITHUB_HOME + '"') +
+      menuRow("github", "GitHub", "QwenPaw 开源仓库", 'data-external="' + GITHUB_HOME + '"') +
       "</div>" +
       '<div class="menu-card">' +
       menuRow("info", "关于 QwenPaw", version ? "v" + version : "本地部署", 'data-about="1"') +
@@ -5453,6 +5446,21 @@
     });
     const themeRow = view.querySelector("[data-theme-row]");
     if (themeRow) themeRow.onclick = cycleTheme;
+    const autoReadRow = view.querySelector("[data-autoread]");
+    if (autoReadRow) {
+      autoReadRow.onclick = () => {
+        state.autoRead = !state.autoRead;
+        localStorage.setItem(
+          "nodehub_autoread",
+          state.autoRead ? "1" : "0",
+        );
+        if (!state.autoRead && "speechSynthesis" in window) {
+          window.speechSynthesis.cancel();
+        }
+        toast(state.autoRead ? "自动朗读已开启" : "自动朗读已关闭");
+        renderMe();
+      };
+    }
     const devicesRow = view.querySelector("[data-devices]");
     if (devicesRow) {
       devicesRow.onclick = () => {

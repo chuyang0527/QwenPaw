@@ -7,8 +7,10 @@ import asyncio
 import json
 import os
 import re
+import shutil
 import time
 import uuid
+import zipfile
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urljoin
@@ -84,23 +86,67 @@ def _release_root() -> Path:
     return Path(WORKING_DIR) / "node-hub" / "release"
 
 
-def _local_release() -> dict[str, Any] | None:
-    """Read a release published on this machine (NAS/Tailscale path)."""
-    root = _release_root()
+def _update_settings() -> dict[str, Any]:
+    path = Path(WORKING_DIR) / "node-hub" / "update.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _release_from_dir(root_value: str) -> dict[str, Any] | None:
+    """Read ``version.json`` + source from a local/UNC/mounted directory."""
+    if not root_value:
+        return None
+    root = Path(root_value).expanduser()
     manifest = root / "version.json"
-    source = root / "node-hub"
-    if not manifest.is_file() or not (source / "plugin.json").is_file():
+    if not manifest.is_file():
         return None
     try:
         data = json.loads(manifest.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+    version = str(data.get("version") or "")
+    if not version:
+        return None
+    source = root / "node-hub"
+    if not (source / "plugin.json").is_file():
+        zip_name = str(data.get("zip") or "")
+        zip_path = (root / zip_name) if zip_name else None
+        if zip_path is None or not zip_path.is_file():
+            return None
+        staging = Path(WORKING_DIR) / "node-hub" / "release-staging"
+        try:
+            if staging.exists():
+                shutil.rmtree(staging)
+            staging.mkdir(parents=True, exist_ok=True)
+            with zipfile.ZipFile(zip_path) as archive:
+                archive.extractall(staging)
+            candidate = staging / "node-hub"
+            source = candidate if candidate.is_dir() else staging
+        except (OSError, zipfile.BadZipFile):
+            return None
+    if not (source / "plugin.json").is_file():
+        return None
     return {
-        "version": str(data.get("version") or ""),
+        "version": version,
         "notes": str(data.get("notes") or ""),
         "source": str(source),
         "manifest": str(manifest),
     }
+
+
+def _local_release() -> dict[str, Any] | None:
+    return _release_from_dir(str(_release_root()))
+
+
+def _shared_release() -> dict[str, Any] | None:
+    settings = _update_settings()
+    root = os.environ.get("NODE_HUB_UPDATE_DIR", "").strip() or str(
+        settings.get("dir") or "",
+    ).strip()
+    return _release_from_dir(root)
 
 
 # ----------------------------------------------------------------------
@@ -243,18 +289,24 @@ async def _github_head_url(client: httpx.AsyncClient, url: str) -> str:
 async def check_update() -> dict[str, Any]:
     """Compare the installed version with the local or online manifest."""
     current = _current_version()
-    local = _local_release()
-    if local and local["version"]:
-        newer = _version_key(local["version"]) > _version_key(current)
+    settings = _update_settings()
+    for release, kind in (
+        (_shared_release(), "shared"),
+        (_local_release(), "local"),
+    ):
+        if not release or not release["version"]:
+            continue
+        newer = _version_key(release["version"]) > _version_key(current)
         return {
             "current": current,
-            "latest": local["version"],
+            "latest": release["version"],
             "has_update": newer,
             "zip": "",
-            "source": local["source"] if newer else "",
-            "notes": local["notes"],
-            "manifest_url": local["manifest"],
+            "source": release["source"] if newer else "",
+            "notes": release["notes"],
+            "manifest_url": release["manifest"],
             "local": True,
+            "shared": kind == "shared",
         }
 
     manifest = None
@@ -265,7 +317,12 @@ async def check_update() -> dict[str, Any]:
         follow_redirects=True,
     ) as client:
         candidates: list[str] = []
-        for url in _UPDATE_MANIFEST_URLS:
+        urls: list[str] = []
+        custom_url = str(settings.get("url") or "").strip()
+        if custom_url:
+            urls.append(custom_url)
+        urls.extend(_UPDATE_MANIFEST_URLS)
+        for url in urls:
             pinned = await _github_head_url(client, url)
             if pinned:
                 candidates.append(pinned)
@@ -302,6 +359,7 @@ async def check_update() -> dict[str, Any]:
         "notes": str(manifest.get("notes") or ""),
         "manifest_url": manifest_url,
         "local": False,
+        "shared": False,
     }
 
 

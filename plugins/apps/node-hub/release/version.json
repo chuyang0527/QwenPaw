@@ -1,5 +1,5 @@
 {
-  "version": "0.9.33",
-  "zip": "node-hub-0.9.33.zip",
-  "notes": "内网 Tailscale 发布目录更新"
+  "version": "0.9.35",
+  "zip": "node-hub-0.9.35.zip",
+  "notes": "共享目录更新源"
 }

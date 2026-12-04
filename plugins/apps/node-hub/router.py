@@ -295,24 +295,39 @@ async def check_update() -> dict[str, Any]:
     """Compare the installed version with the local or online manifest."""
     current = _current_version()
     settings = _update_settings()
-    for release, kind in (
-        (_shared_release(), "shared"),
-        (_local_release(), "local"),
-    ):
-        if not release or not release["version"]:
-            continue
-        newer = _version_key(release["version"]) > _version_key(current)
+    shared = _shared_release()
+    if shared and shared["version"]:
+        newer = _version_key(shared["version"]) > _version_key(current)
         return {
             "current": current,
-            "latest": release["version"],
+            "latest": shared["version"],
             "has_update": newer,
             "zip": "",
-            "source": release["source"] if newer else "",
-            "notes": release["notes"],
-            "manifest_url": release["manifest"],
+            "source": shared["source"] if newer else "",
+            "notes": shared["notes"],
+            "manifest_url": shared["manifest"],
             "local": True,
-            "shared": kind == "shared",
+            "shared": True,
         }
+
+    custom_url = os.environ.get("NODE_HUB_UPDATE_URL", "").strip() or str(
+        settings.get("url") or "",
+    ).strip()
+    if not custom_url:
+        local = _local_release()
+        if local and local["version"]:
+            newer = _version_key(local["version"]) > _version_key(current)
+            return {
+                "current": current,
+                "latest": local["version"],
+                "has_update": newer,
+                "zip": "",
+                "source": local["source"] if newer else "",
+                "notes": local["notes"],
+                "manifest_url": local["manifest"],
+                "local": True,
+                "shared": False,
+            }
 
     manifest = None
     manifest_url = ""
@@ -323,10 +338,11 @@ async def check_update() -> dict[str, Any]:
     ) as client:
         candidates: list[str] = []
         urls: list[str] = []
-        custom_url = str(settings.get("url") or "").strip()
         if custom_url:
             urls.append(custom_url)
-        urls.extend(_UPDATE_MANIFEST_URLS)
+        for value in _UPDATE_MANIFEST_URLS:
+            if value not in urls:
+                urls.append(value)
         for url in urls:
             pinned = await _github_head_url(client, url)
             if pinned:

@@ -36,7 +36,7 @@ PC 端的 QwenPaw **不需要对外开放端口**：节点只发起出站连接�
 | macOS | macOS 上的 QwenPaw App | 同上；端口看 `~/.qwenpaw/desktop_port` |
 | 手机 | 浏览器 | 打开 NAS 的 `/api/node-hub/m?token=<Bearer Token>` |
 
-> 插件版本：**0.9.15**（内置节点、设备数据镜像、审批、产物、定时任务）。
+> 插件版本：**0.9.50**（内置节点、设备数据镜像、审批、产物、定时任务）。
 > 旧版本没有「本机节点」卡片，也没有设备历史同步。
 
 ## 一、NAS 云端（Hub）配置
@@ -45,7 +45,7 @@ NAS 作为 Hub，只需要安装插件并保持 QwenPaw 运行。
 
 **安装方式**
 
-1. 扩展 → 插件 →「安装插件」，上传 `node-hub-0.9.15.zip`（推荐）
+1. 扩展 → 插件 →「安装插件」，上传 `node-hub-0.9.50.zip`（推荐）
 2. 或命令行：
    ```bash
    qwenpaw plugin install ./node-hub
@@ -106,7 +106,7 @@ http://<NAS地址>:8088/api/node-hub/m?token=<你的 Bearer Token>
 
 ### NAS 侧检查清单
 
-- QwenPaw 版本 ≥ 2.2，node-hub 插件 **0.9.15**
+- QwenPaw 版本 ≥ 2.2，node-hub 插件 **0.9.50**
 - 端口映射不要只绑 `127.0.0.1`，否则 Windows / Mac 连不进来
   （绑 NAS 的 Tailscale IP，或 `0.0.0.0` + 防火墙限制）
 - 开启 Web 登录认证时，记好 Bearer Token；手机和页面都要带 `?token=`
@@ -157,7 +157,7 @@ macOS / Windows 的 QwenPaw 桌面 App 安装同一个 `node-hub` 插件后，�
 
 通用步骤：
 
-1. 在 App 的「扩展 → 插件 → 安装插件」上传 `node-hub-0.9.15.zip`
+1. 在 App 的「扩展 → 插件 → 安装插件」上传 `node-hub-0.9.50.zip`
 2. 在 NAS 的 Hub 页面「＋ 添加节点」，填名称（如 `Windows`），复制一次性令牌
 3. 在节点电脑打开插件页：`http://127.0.0.1:<App端口>/api/node-hub/ui`
 4. 在「本机节点」卡片填：
@@ -175,7 +175,7 @@ macOS / Windows 的 QwenPaw 桌面 App 安装同一个 `node-hub` 插件后，�
 #### Windows 端
 
 1. 启动 Windows 上的 QwenPaw Desktop App
-2. 安装 node-hub 0.9.15 插件
+2. 安装 node-hub 0.9.50 插件
 3. 查 App 的后端端口（PowerShell）：
    ```powershell
    Get-Content "$env:USERPROFILE\.qwenpaw\desktop_port"
@@ -197,7 +197,7 @@ Windows 端注意事项：
 #### macOS 端
 
 1. 启动 `QwenPaw Desktop.app`
-2. 安装 node-hub 0.9.15 插件
+2. 安装 node-hub 0.9.50 插件
 3. 查 App 后端端口并打开插件页：
    ```bash
    cat ~/.qwenpaw/desktop_port
@@ -432,13 +432,13 @@ Agent 逐个上传后返回每个文件的结果。手机提示会显示「已�
 | 现象 | 排查 |
 | --- | --- |
 | 页面 404 | 插件没加载：`qwenpaw plugin list` 看是否有 `node-hub`，重启后再看日志 |
-| 没有「本机节点」卡片 | 插件版本低于 0.8.0；安装 `node-hub-0.9.15.zip` |
+| 没有「本机节点」卡片 | 插件版本低于 0.8.0；安装 `node-hub-0.9.50.zip` |
 | Windows / Mac 插件页打不开 | 先确认 App 在运行；端口看 `~/.qwenpaw/desktop_port`（Windows 是 `%USERPROFILE%\.qwenpaw\desktop_port`） |
 | 节点一直离线 | 检查 Hub 地址、Tailscale、NAS 端口；在节点电脑执行 `curl http://100.x.y.z:8088/api/version` |
 | 两个节点互相顶掉 | 同一个节点 ID 同时跑了插件内置模式和独立 `agent.py`；停掉其中一个 |
 | 任务报「连不上本机 QwenPaw」 | 节点电脑上的 QwenPaw 没启动，或 `--local` / `desktop_port` 不对 |
 | 任务一直「执行中」 | 本机在等审批；在手机或那台电脑的 Console 批准 |
-| 手机看不到全部会话 | 等第一次同步（约 3 秒~5 分钟）；附件/图片不会同步；确认节点版本 0.9.15 |
-| 切到 Mac 却显示云端定时任务 | 0.7.1 之前的问题；升级到 0.9.15 |
+| 手机看不到全部会话 | 等第一次同步（约 3 秒~5 分钟）；附件/图片不会同步；确认节点版本 0.9.50 |
+| 切到 Mac 却显示云端定时任务 | 0.7.1 之前的问题；升级到 0.9.50 |
 | 离线定时任务是只读 | 预期行为；运行/暂停/删除需要设备在线 |
 | 401 | NAS 开了认证，页面用 `?token=` 或在控制台登录后再打开 |

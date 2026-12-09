@@ -1,5 +1,5 @@
 {
-  "version": "0.9.51",
-  "zip": "node-hub-0.9.51.zip",
-  "notes": "协作群组独立入口，与设备选择分离"
+  "version": "0.9.52",
+  "zip": "node-hub-0.9.52.zip",
+  "notes": "专家页直接读取 QwenPaw 智能体列表"
 }

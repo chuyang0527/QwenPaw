@@ -1200,6 +1200,27 @@
   }
   .dev-note{font-size:12px;color:var(--sub);margin-top:14px;line-height:1.5}
   .dev-empty{font-size:13px;color:var(--sub);padding:10px 2px}
+  .agent-list{display:flex;flex-direction:column;gap:10px}
+  .agent-card{
+    display:flex;flex-direction:column;gap:4px;width:100%;text-align:left;
+    background:var(--surface);border:1px solid var(--line);border-radius:14px;
+    padding:13px 14px;font-family:inherit;
+  }
+  .agent-card.current{border-color:var(--green)}
+  .agent-top{display:flex;align-items:center;gap:8px}
+  .agent-name{flex:1;font-size:15px;font-weight:700}
+  .agent-card .badge{font-size:11px;padding:1px 8px;border-radius:999px}
+  .agent-card .badge.online{background:var(--green-bg);color:var(--green)}
+  .agent-card .badge.offline{background:var(--soft);color:var(--sub)}
+  .agent-id{
+    font-family:ui-monospace,Consolas,monospace;font-size:11px;
+    color:var(--sub);
+  }
+  .agent-desc{
+    font-size:12px;color:var(--sub);line-height:1.5;
+    display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;
+    overflow:hidden;
+  }
   code.cmd{
     display:block;background:#0f1a18;color:#cfe6e1;border-radius:9px;
     padding:12px;font-family:ui-monospace,Consolas,monospace;font-size:12px;
@@ -1716,6 +1737,9 @@
     groups: [],
     group: null,
     groupView: false,
+    agentsOpen: false,
+    agentsData: null,
+    agentsError: "",
     devicesOpen: false,
     target: "cloud",
     sessionId: null,
@@ -3646,6 +3670,7 @@
     state.group = group;
     state.groupView = true;
     state.devicesOpen = false;
+    state.agentsOpen = false;
     state.deviceChat = null;
     state.target = "cloud";
     state.sessionId = group.session_id;
@@ -3743,6 +3768,91 @@
     } catch (e) {
       setGroupHint(e.message || "保存失败", "err");
     }
+  }
+
+  function renderAgentsPage() {
+    const agents = state.agentsData || [];
+    const current = $("agentSelect") ? $("agentSelect").value : "";
+    const rows = agents.map((agent) => {
+      const running = String(agent.startup_status || "").toLowerCase() === "running";
+      const enabled = agent.enabled !== false;
+      const statusText = running ? "运行中" : (enabled ? "已启用" : "已停用");
+      const model = agent.active_model &&
+        (agent.active_model.model || agent.active_model.name)
+        ? String(agent.active_model.model || agent.active_model.name)
+        : "使用全局默认";
+      return '<button class="agent-card' + (agent.id === current ? " current" : "") +
+        '" data-agent="' + esc(agent.id) + '">' +
+        '<span class="agent-top"><span class="agent-name">' +
+        esc(agent.name || agent.id) + "</span>" +
+        '<span class="badge ' + (enabled ? "online" : "offline") + '">' +
+        esc(statusText) + "</span></span>" +
+        '<span class="agent-id">' + esc(agent.id) + " · " + esc(model) + "</span>" +
+        (agent.description
+          ? '<span class="agent-desc">' + esc(agent.description) + "</span>"
+          : "") +
+        "</button>";
+    }).join("");
+    const body = state.agentsError
+      ? '<div class="dev-empty">加载失败：' + esc(state.agentsError) + "</div>"
+      : (state.agentsData === null
+        ? '<div class="dev-empty">加载中…</div>'
+        : (rows || '<div class="dev-empty">还没有智能体。</div>'));
+    view.innerHTML =
+      '<div class="simple-page">' +
+      simpleHeader("专家", true) +
+      '<div class="dev-toolbar"><button class="dev-add" id="agentCreate">＋ 创建智能体</button></div>' +
+      '<div class="agent-list">' + body + "</div>" +
+      '<div class="dev-note">点一个智能体可以把它设为当前对话使用的 Agent；' +
+      "「创建智能体」会打开 QwenPaw 控制台。</div>" +
+      "</div>";
+    $("simpleBack").onclick = () => {
+      state.agentsOpen = false;
+      renderAll();
+    };
+    $("agentCreate").onclick = () => openConsole(CONSOLE_AGENTS);
+    view.querySelectorAll("[data-agent]").forEach((button) => {
+      button.onclick = () => selectAgent(button.getAttribute("data-agent"));
+    });
+  }
+
+  async function loadAgents() {
+    state.agentsError = "";
+    state.agentsData = null;
+    if (state.agentsOpen) renderAgentsPage();
+    try {
+      const data = await apiDirect("/api/agents");
+      state.agentsData = Array.isArray(data) ? data : (data.agents || []);
+    } catch (e) {
+      state.agentsData = [];
+      state.agentsError = e.message || "加载失败";
+    }
+    if (state.agentsOpen) renderAgentsPage();
+  }
+
+  function openAgentsPage() {
+    if (state.agentsOpen) return;
+    state.agentsOpen = true;
+    state.devicesOpen = false;
+    renderAll();
+    loadAgents();
+  }
+
+  function selectAgent(agentId) {
+    const select = $("agentSelect");
+    if (!select) return;
+    if (!Array.from(select.options).some((option) => option.value === agentId)) {
+      const option = document.createElement("option");
+      option.value = agentId;
+      option.textContent = agentId;
+      select.appendChild(option);
+    }
+    select.value = agentId;
+    localStorage.setItem("nodehub_agent", agentId);
+    state.agentsOpen = false;
+    state.tab = "chat";
+    renderAll();
+    toast("已选择 Agent：" + agentId);
   }
 
   function renderDevices() {
@@ -4684,6 +4794,7 @@
     state.group = null;
     state.groupView = false;
     state.devicesOpen = false;
+    state.agentsOpen = false;
     state.deviceChat = {
       node: node,
       chat_id: chatId,
@@ -5686,7 +5797,7 @@
       menuRow("library", "资料库", "浏览工作区文件", 'data-console="' + CONSOLE_FILES + '"') +
       "</div>" +
       '<div class="menu-card">' +
-      menuRow("expert", "专家", "管理智能体", 'data-console="' + CONSOLE_AGENTS + '"') +
+      menuRow("expert", "专家", "管理智能体", 'data-agents="1"') +
       menuRow("skill", "技能", discoverCount("skills") || "云端 NAS 技能", 'data-discover="skills"') +
       menuRow("link", "连接器", discoverCount("mcp") || "MCP 连接器", 'data-discover="mcp"') +
       "</div>" +
@@ -5776,6 +5887,8 @@
         renderMe();
       };
     }
+    const agentsRow = view.querySelector("[data-agents]");
+    if (agentsRow) agentsRow.onclick = openAgentsPage;
     const devicesRow = view.querySelector("[data-devices]");
     if (devicesRow) {
       devicesRow.onclick = () => {
@@ -5853,6 +5966,13 @@
   }
 
   function renderMain() {
+    if (state.agentsOpen) {
+      $("mainHeader").style.display = "none";
+      $("composerWrap").style.display = "none";
+      renderAgentsPage();
+      renderSessions();
+      return;
+    }
     if (state.devicesOpen) {
       $("mainHeader").style.display = "none";
       $("composerWrap").style.display = "none";
@@ -5888,7 +6008,8 @@
     $("groupSection").style.display = state.groupView ? "" : "none";
     $("sessionSection").style.display = state.groupView ? "none" : "";
     $("newTaskLabel").textContent = state.groupView ? "新建群组" : "新建任务";
-    if (state.groupView && !state.group) {
+    if (state.agentsOpen || state.devicesOpen ||
+      (state.groupView && !state.group)) {
       $("composerWrap").style.display = "none";
     } else if (state.tab === "chat") {
       $("composerWrap").style.display = "";
@@ -5956,6 +6077,7 @@
     state.group = null;
     state.groupView = false;
     state.devicesOpen = false;
+    state.agentsOpen = false;
     state.sessionId = "m-" + (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()));
     state.sessionTitle = null;
     state.tab = "chat";
@@ -6192,6 +6314,7 @@
     tab.onclick = () => {
       const key = tab.getAttribute("data-tab");
       state.devicesOpen = false;
+      state.agentsOpen = false;
       state.tab = key;
       document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t === tab));
       if (key === "cron") {

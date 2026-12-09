@@ -5807,6 +5807,8 @@
     view.querySelectorAll("[data-console]").forEach((button) => {
       button.onclick = () => openConsole(button.getAttribute("data-console"));
     });
+    const agentsRow = view.querySelector("[data-agents]");
+    if (agentsRow) agentsRow.onclick = openAgentsPage;
     view.querySelectorAll("[data-discover]").forEach((button) => {
       button.onclick = () => {
         state.discoverView = button.getAttribute("data-discover");

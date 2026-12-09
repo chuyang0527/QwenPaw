@@ -1,5 +1,5 @@
 {
-  "version": "0.9.52",
-  "zip": "node-hub-0.9.52.zip",
-  "notes": "专家页直接读取 QwenPaw 智能体列表"
+  "version": "0.9.53",
+  "zip": "node-hub-0.9.53.zip",
+  "notes": "专家入口接入智能体列表"
 }

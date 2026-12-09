@@ -103,8 +103,12 @@ def main() -> None:
     )
     parser.add_argument(
         "--local-dir",
-        default="",
-        help="local release directory (default: ~/.qwenpaw/node-hub/release)",
+        action="append",
+        default=[],
+        help=(
+            "local release directory; repeat to publish to several "
+            "(default: ~/.qwenpaw/node-hub/release)"
+        ),
     )
     parser.add_argument(
         "--gitee-dir",
@@ -140,25 +144,29 @@ def main() -> None:
     print(f"built {zip_path} ({zip_path.stat().st_size // 1024} KB)")
 
     if not args.no_local:
-        local_dir = Path(
-            args.local_dir
-            or os.environ.get("NODE_HUB_RELEASE_DIR", "")
-            or (Path.home() / ".qwenpaw" / "node-hub" / "release"),
-        ).expanduser()
-        if local_dir.exists():
-            for old in local_dir.glob("node-hub-*.zip"):
-                old.unlink(missing_ok=True)
-            (local_dir / "version.json").unlink(missing_ok=True)
-            target_dir = local_dir / "node-hub"
-            if target_dir.exists():
-                shutil.rmtree(target_dir)
-        local_dir.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(zip_path, local_dir / zip_path.name)
-        shutil.copy2(MANIFEST, local_dir / "version.json")
-        with zipfile.ZipFile(zip_path) as archive:
-            archive.extractall(local_dir)
-        print(f"published locally at {local_dir}")
-        print(f"local install source: {local_dir / 'node-hub'}")
+        raw_dirs = list(args.local_dir)
+        if not raw_dirs:
+            env_dir = os.environ.get("NODE_HUB_RELEASE_DIR", "")
+            raw_dirs = [
+                env_dir
+                or str(Path.home() / ".qwenpaw" / "node-hub" / "release"),
+            ]
+        for raw_dir in raw_dirs:
+            local_dir = Path(raw_dir).expanduser()
+            if local_dir.exists():
+                for old in local_dir.glob("node-hub-*.zip"):
+                    old.unlink(missing_ok=True)
+                (local_dir / "version.json").unlink(missing_ok=True)
+                target_dir = local_dir / "node-hub"
+                if target_dir.exists():
+                    shutil.rmtree(target_dir)
+            local_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(zip_path, local_dir / zip_path.name)
+            shutil.copy2(MANIFEST, local_dir / "version.json")
+            with zipfile.ZipFile(zip_path) as archive:
+                archive.extractall(local_dir)
+            print(f"published locally at {local_dir}")
+            print(f"local install source: {local_dir / 'node-hub'}")
 
     if args.gitee_dir:
         sync_gitee(

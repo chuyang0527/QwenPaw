@@ -1,5 +1,5 @@
 {
-  "version": "0.9.50",
-  "zip": "node-hub-0.9.50.zip",
-  "notes": "更新 README 版本号"
+  "version": "0.9.51",
+  "zip": "node-hub-0.9.51.zip",
+  "notes": "协作群组独立入口，与设备选择分离"
 }

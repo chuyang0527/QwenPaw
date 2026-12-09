@@ -1300,26 +1300,30 @@
   </button>
   <button class="new-task" id="btnNewTask">
     <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
-    新建任务
+    <span id="newTaskLabel">新建任务</span>
   </button>
-  <div class="section-title">
-    协作群组
-    <button class="mini-add" id="btnNewGroup" aria-label="新建群组">＋</button>
+  <div id="groupSection">
+    <div class="section-title">
+      协作群组
+      <button class="mini-add" id="btnNewGroup" aria-label="新建群组">＋</button>
+    </div>
+    <div class="group-list" id="groupList"></div>
   </div>
-  <div class="group-list" id="groupList"></div>
-  <div class="section-title">
-    任务
-    <button class="section-mode" id="sessionGroupMode" aria-label="分类方式">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4" width="7" height="6" rx="1.6"/><rect x="13.5" y="4" width="7" height="6" rx="1.6"/><rect x="3.5" y="14" width="7" height="6" rx="1.6"/><rect x="13.5" y="14" width="7" height="6" rx="1.6"/></svg>
-    </button>
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+  <div id="sessionSection">
+    <div class="section-title">
+      任务
+      <button class="section-mode" id="sessionGroupMode" aria-label="分类方式">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4" width="7" height="6" rx="1.6"/><rect x="13.5" y="4" width="7" height="6" rx="1.6"/><rect x="3.5" y="14" width="7" height="6" rx="1.6"/><rect x="13.5" y="14" width="7" height="6" rx="1.6"/></svg>
+      </button>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+    </div>
+    <div class="mode-menu" id="sessionGroupMenu">
+      <button data-session-mode="none">不分组</button>
+      <button data-session-mode="time">按时间</button>
+      <button data-session-mode="source">按来源</button>
+    </div>
+    <div class="session-list" id="sessionList"></div>
   </div>
-  <div class="mode-menu" id="sessionGroupMenu">
-    <button data-session-mode="none">不分组</button>
-    <button data-session-mode="time">按时间</button>
-    <button data-session-mode="source">按来源</button>
-  </div>
-  <div class="session-list" id="sessionList"></div>
 </aside>
 
 <div class="scrim" id="sheetScrim"></div>
@@ -1711,6 +1715,7 @@
     tasks: [],
     groups: [],
     group: null,
+    groupView: false,
     devicesOpen: false,
     target: "cloud",
     sessionId: null,
@@ -3509,11 +3514,14 @@
 
   // ---------------------------------------------------------------- render
   function renderHeader() {
-    if (state.group) {
-      const members = state.group.members || [];
-      $("headerTitle").textContent = state.group.name;
-      $("headerTitle").title = state.group.name;
-      $("headerDeviceName").textContent = "协作群组 · " + members.length + " 个成员";
+    if (state.groupView) {
+      const group = state.group;
+      const members = group ? (group.members || []) : [];
+      $("headerTitle").textContent = group ? group.name : "协作群组";
+      $("headerTitle").title = group ? group.name : "协作群组";
+      $("headerDeviceName").textContent = group
+        ? "协作群组 · " + members.length + " 个成员"
+        : "选择或新建群组";
       $("headerDeviceIcon").innerHTML = ICONS.grid;
       $("headerDot").className = "dot";
       $("drawerDeviceName").textContent = "协作群组";
@@ -3636,6 +3644,7 @@
 
   function openGroup(group) {
     state.group = group;
+    state.groupView = true;
     state.devicesOpen = false;
     state.deviceChat = null;
     state.target = "cloud";
@@ -4429,6 +4438,9 @@
     const rows = [];
     if (isCron) rows.push({ node_id: "all", name: "所有设备", online: true, kind: "all" });
     rows.push({ node_id: "cloud", name: "云电脑", online: true, kind: "cloud" });
+    if (!isCron) {
+      rows.push({ node_id: "groups", name: "协作群组", online: true, kind: "groups" });
+    }
     state.nodes.forEach((node) => rows.push({ ...node, kind: "node" }));
     rows.forEach((node) => {
       const button = document.createElement("button");
@@ -4437,12 +4449,17 @@
         ? '<span class="badge ' + (node.online ? "online" : "offline") + '">' +
           (node.online ? "在线" : "离线") + "</span>"
         : "";
-      const check = node.node_id === current
+      const selected = node.kind === "groups"
+        ? state.groupView
+        : (!state.groupView && node.node_id === current);
+      const check = selected
         ? '<span class="check">' + ICONS.check + "</span>"
         : "";
-      const icon = node.kind === "all"
+      const icon = node.kind === "groups"
         ? ICONS.grid
-        : (node.kind === "cloud" ? ICONS.cloud : ICONS.monitor);
+        : (node.kind === "all"
+          ? ICONS.grid
+          : (node.kind === "cloud" ? ICONS.cloud : ICONS.monitor));
       button.innerHTML =
         '<span class="dev-icon">' + icon + "</span>" +
         '<span class="dev-name">' + esc(node.name) + "</span>" +
@@ -4454,6 +4471,21 @@
           loadCron();
           return;
         }
+        if (node.kind === "groups") {
+          state.groupView = true;
+          state.group = null;
+          clearDeviceChat();
+          state.sessionId = null;
+          state.sessionTitle = null;
+          state.tab = "chat";
+          document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.getAttribute("data-tab") === "chat"));
+          closeSheet();
+          closeDrawer();
+          renderAll();
+          return;
+        }
+        state.groupView = false;
+        state.group = null;
         state.target = node.node_id;
         clearDeviceChat();
         state.sessionId = null;
@@ -4650,6 +4682,7 @@
     const chatId = chat.chat_id || chat.id;
     if (!chatId) return;
     state.group = null;
+    state.groupView = false;
     state.devicesOpen = false;
     state.deviceChat = {
       node: node,
@@ -4786,6 +4819,12 @@
   function renderChat() {
     if (state.deviceChat) {
       renderDeviceChat();
+      return;
+    }
+    if (state.groupView && !state.group) {
+      view.innerHTML =
+        '<div class="hero"><h2>协作群组</h2>' +
+        '<p class="hero-sub">在左侧选择一个群组；点「新建群组」添加新的协作组。</p></div>';
       return;
     }
     const tasks = tasksForSession();
@@ -5846,7 +5885,12 @@
     renderGroups();
     renderSessions();
     renderMain();
-    if (state.tab === "chat") {
+    $("groupSection").style.display = state.groupView ? "" : "none";
+    $("sessionSection").style.display = state.groupView ? "none" : "";
+    $("newTaskLabel").textContent = state.groupView ? "新建群组" : "新建任务";
+    if (state.groupView && !state.group) {
+      $("composerWrap").style.display = "none";
+    } else if (state.tab === "chat") {
       $("composerWrap").style.display = "";
     }
   }
@@ -5910,6 +5954,7 @@
     closeChatMenu();
     clearDeviceChat();
     state.group = null;
+    state.groupView = false;
     state.devicesOpen = false;
     state.sessionId = "m-" + (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()));
     state.sessionTitle = null;
@@ -6075,7 +6120,10 @@
   $("groupCreate").onclick = createGroupNow;
   $("nodeClose").onclick = closeNodeSheet;
   $("nodeCreate").onclick = createNodeNow;
-  $("btnNewTask").onclick = newSession;
+  $("btnNewTask").onclick = () => {
+    if (state.groupView) openGroupSheet();
+    else newSession();
+  };
   $("btnPlus").onclick = () => openSheet("plus");
   $("btnClosePlus").onclick = closeSheet;
   $("plusNew").onclick = newSession;
